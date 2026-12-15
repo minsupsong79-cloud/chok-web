@@ -278,6 +278,8 @@
         attend: { last: null, streak: 0, max: 0, total: 0 },
         relief: { last: null, total: 0 },
         flags: { allinWin: false },
+        seenResultIds: ['s0', 's1'],              // 확인한 정산 결과 이슈 ID (체험용 과거 기록은 처음부터 '확인함')
+        bannerClosedIds: [],                      // 홈 '결과 도착' 배너를 닫은 이슈 ID
         cats: {
           '스포츠': { n: 1, hit: 0, net: -200, streak: 0, best: 0 },
           '금융': emptyCat(),
@@ -296,7 +298,10 @@
     if (raw) {
       try {
         var s = JSON.parse(raw);
-        if (s && s.v === 4 && s.issues && s.me && s.me.wallet) return s;
+        if (s && s.v === 4 && s.issues && s.me && s.me.wallet) {
+          if (migrateSeen(s)) { state = s; save(); }   // 기존 chok_v4 데이터에는 추적 필드만 안전하게 추가
+          return s;
+        }
       } catch (e) {
         // 손상된 데이터는 지우지 않고 백업 키로 보존
         try { localStorage.setItem(KEY + ':corrupt:' + Date.now(), raw); } catch (e2) {}
@@ -305,6 +310,17 @@
     var seeded = seedState();
     state = seeded; save();
     return seeded;
+  }
+  // 미확인 정산 결과 추적 필드가 없는 기존 데이터: 필드만 기본값으로 추가한다 (다른 값은 건드리지 않음).
+  // 이미 정산된 과거 결과는 '확인함'으로 두어, 업데이트 직후 오래된 카드가 한꺼번에 뜨지 않게 한다.
+  function migrateSeen(s) {
+    var m = s.me, changed = false;
+    if (!Array.isArray(m.seenResultIds)) {
+      m.seenResultIds = Object.keys(m.votes || {}).filter(function (id) { return m.votes[id] && m.votes[id].result != null; });
+      changed = true;
+    }
+    if (!Array.isArray(m.bannerClosedIds)) { m.bannerClosedIds = []; changed = true; }
+    return changed;
   }
   function save() {
     var raw = JSON.stringify(state);
@@ -637,6 +653,42 @@
     return keys;
   }
 
+  /* ---------- 미확인 정산 결과 (9:16 인증 카드 진입 동선) ---------- */
+  // 내가 베팅해 정산된 이슈 ID 목록 (최근 정산이 먼저)
+  function settledResults() {
+    var m = me(), rows = [], id, v, it;
+    for (id in m.votes) {
+      v = m.votes[id]; it = issue(id);
+      if (v && v.result != null && it && it.status === 'settled') rows.push({ id: id, t: v.settledAt || 0 });
+    }
+    rows.sort(function (a, b) { return b.t - a.t; });
+    return rows.map(function (r) { return r.id; });
+  }
+  function isSeen(id) { return me().seenResultIds.indexOf(id) >= 0; }
+  function unseenResults() { return settledResults().filter(function (id) { return !isSeen(id); }); }
+  function markSeen(id) {
+    var seen = me().seenResultIds;
+    if (seen.indexOf(id) >= 0) return false;
+    seen.push(id); save(); return true;
+  }
+  // 홈 '결과 도착' 배너 대상: 미확인 중 가장 최근 1건, 없으면 정산 완료 중 가장 최근 1건
+  function latestResult() {
+    var un = unseenResults(), id = un[0] || settledResults()[0];
+    if (!id) return null;
+    return { id: id, unseen: un.indexOf(id) >= 0, closed: me().bannerClosedIds.indexOf(id) >= 0 };
+  }
+  // 테스트용: 확인 기록(확인한 결과 · 닫은 배너)만 비운다. 포인트·베팅·정산 기록은 절대 건드리지 않음. 반환: 다시 미확인이 된 결과 개수
+  function resetSeenResults() {
+    var m = me();
+    m.seenResultIds = []; m.bannerClosedIds = [];
+    save();
+    return unseenResults().length;
+  }
+  function closeResultBanner(id) {
+    var c = me().bannerClosedIds;
+    if (c.indexOf(id) < 0) { c.push(id); save(); }
+  }
+
   // 인간 지표(똥촉) '반대 적중률' (재미용 가상 지표: 대세를 따라갈수록 더 빛남)
   function reverseRate(v) { return clamp(Math.round(60 + (v && v.prob ? v.prob : 50) * 0.35), 70, 95); }
   function hitRate() { var m = me(); return m.settledCount ? Math.round((m.correctCount / m.settledCount) * 100) : 0; }
@@ -654,6 +706,7 @@
     godRanking: godRanking, humanRanking: humanRanking, myRankInfo: myRankInfo, titleHolder: titleHolder,
     titleFor: titleFor, titleFinder: titleFinder, repTitle: repTitle, myTitles: myTitles, catSummary: catSummary, achievements: achievements,
     repBadge: repBadge, badgeKeys: badgeKeys, hitRate: hitRate, reverseRate: reverseRate,
+    settledResults: settledResults, unseenResults: unseenResults, isSeen: isSeen, markSeen: markSeen, latestResult: latestResult, closeResultBanner: closeResultBanner, resetSeenResults: resetSeenResults,
     weeklyDeadline: weeklyDeadline,
     fmtRemain: fmtRemain, fmtAgo: fmtAgo, fmtClock: fmtClock, fmtNum: fmtNum
   };

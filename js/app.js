@@ -8,6 +8,9 @@
   var timers = [];
   var homeCat = '전체', meTab = 'progress', onlyNew = false, rankTab = 'god', rankCat = '전체';
   var betCtx = null; // 열려 있는 베팅 바텀시트 상태 {id, side, key}
+  var cardCtx = null; // 열려 있는 인증 카드 상태 {id, queue(미확인 결과 id 스냅샷), idx} — 열고 닫을 때 '확인함' 처리
+  var cardBusy = false; // 카드 전환 애니메이션(약 200ms) 중에는 추가 전환 입력 무시
+  var autoShown = false; // 홈 최초 진입 자동 팝업은 세션당 1회
   var logoMark = $('#logo-mark');
   if (logoMark && window.ChokLogo) logoMark.innerHTML = ChokLogo.svg(30, { decorative: true }); // 헤더 브랜드 심볼 (투명 배경 SVG)
 
@@ -39,6 +42,10 @@
   ICONS.zap = ICONS.streak5;
   ICONS.refresh = '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>';
   ICONS.fuel = '<line x1="3" x2="15" y1="22" y2="22"/><line x1="4" x2="14" y1="9" y2="9"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/>';
+  ICONS.share = '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>';
+  ICONS.chevR = '<path d="m9 18 6-6-6-6"/>';
+  ICONS.chevL = '<path d="m15 18-6-6 6-6"/>';
+  ICONS.close = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
   function ic(name, px) { // 크기 지정 인라인 Lucide 아이콘
     return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (ICONS[name] || '') + '</svg>';
   }
@@ -144,6 +151,21 @@
       ? '<button type="button" class="relief" data-action="relief"><span>촉이 바닥났네요! 재기 지원금 <b class="font-num">+' + Store.RELIEF_AMOUNT + 'P</b> 받기</span><i aria-hidden="true">›</i></button>'
       : '';
   }
+  // 홈 상단 1줄 '결과 도착' 배너: 요약 바 바로 아래. 미확인 1건(없으면 가장 최근 정산 1건), 닫은 이슈는 숨김
+  function resultBanner() {
+    var r = Store.latestResult();
+    if (!r || r.closed) return '';
+    var it = Store.issue(r.id), v = Store.myVote(r.id);
+    if (!it || !v) return '';
+    var win = !!v.correct;
+    var res = win ? '적중 ' + sg(v.net) : '예측 실패 ' + sg(-v.amount);
+    return '<div class="rbn ' + (win ? 'win' : 'lose') + '" role="group" aria-label="정산 결과 도착">' +
+      '<i class="rbn-dot" aria-hidden="true"></i>' +
+      '<span class="rbn-t">정산 완료 · ' + esc(it.question) + '</span>' +
+      '<b class="rbn-res font-num">' + res + '</b>' +
+      '<button type="button" class="rbn-open" data-action="banner-open" data-id="' + it.id + '">카드 보기</button>' +
+      '<button type="button" class="rbn-x" data-action="banner-close" data-id="' + it.id + '" aria-label="결과 배너 닫기">' + ic('close', 14) + '</button></div>';
+  }
   function renderHome() {
     var list = Store.issues().filter(function (i) { return !i.archived && (homeCat === '전체' || i.category === homeCat) && (!onlyNew || !Store.myVote(i.id)); });
     // 진행 중 이슈: 미참여가 위, 참여 완료가 아래 (각 그룹 내 기존 순서 유지)
@@ -154,7 +176,7 @@
       return '<button type="button" class="chip' + (c === homeCat ? ' on' : '') + '" data-action="cat" data-cat="' + c + '" aria-pressed="' + (c === homeCat) + '">' + c + '</button>';
     }).join('');
     viewEl.className = 'view';
-    viewEl.innerHTML = walletBar() + reliefBanner() +
+    viewEl.innerHTML = walletBar() + resultBanner() + reliefBanner() +
       '<div class="filters"><div class="chips" id="chips" role="group" aria-label="카테고리 필터">' + chips + '</div>' +
       '<button type="button" class="tgl' + (onlyNew ? ' on' : '') + '" role="switch" aria-checked="' + onlyNew + '" data-action="onlynew"><span class="tgl-pill"><i></i>미참여만</span></button></div>' +
       (open.length ? open.map(issueCard).join('') : '<div class="empty"><b>' + (onlyNew ? '아직 참여하지 않은 이슈가 없어요' : '진행 중인 이슈가 없어요') + '</b>' + (onlyNew ? '모든 이슈에 예측을 완료했어요 👏' : '어드민에서 새 이슈를 추가해 보세요.') + '</div>') +
@@ -189,8 +211,15 @@
     return '<div class="sec-title" style="margin-top:22px">한 줄 근거<small>' + it.comments.length + '개</small></div>' +
       '<div class="card" style="padding:6px 18px 12px">' + form + (items ? '<ul>' + items + '</ul>' : '<div class="empty">아직 근거가 없어요</div>') + '</div>';
   }
+  // 정산 완료 이슈 + 내 베팅 기록: YES/NO 버튼 자리에 9:16 인증 카드 직통 공유 CTA
+  function resultCtaHtml(it, v) {
+    var win = !!v.correct;
+    return '<div class="votebar"><div class="vote-hint font-num">정산 완료 · ' + it.result + ' 확정 · 내 촉 ' + v.side + ' ' + betLabel(v) + ' · ' + (win ? '적중 ' + sg(v.net) : '예측 실패 ' + sg(-v.amount)) + '</div>' +
+      '<button type="button" class="share-cta ' + (win ? 'win' : 'lose') + '" data-action="' + (win ? 'card' : 'flop') + '" data-id="' + it.id + '">' + ic('share', 18) + (win ? '내 적중 카드 공유하기' : '내 똥촉 카드 공유하기') + '</button></div>';
+  }
   function voteBarHtml(it) {
     var v = Store.myVote(it.id), m = Store.me(), w = Store.wallet();
+    if (it.status === 'settled' && v) return resultCtaHtml(it, v); // 정산 완료 + 내 베팅 기록 → 인증 카드 직통 공유 CTA
     if (it.status === 'settled') {
       var extra = v ? (v.correct ? '<button class="btn" data-action="card" data-id="' + it.id + '">인증 카드</button>' : '<button class="btn flop" data-action="flop" data-id="' + it.id + '">' + ic('zap', 15) + '인증 카드</button>') : '<div class="vd-r">미참여</div>';
       return '<div class="votebar"><div class="vote-done"><div class="vd-ic ' + it.result + '">' + (it.result === 'YES' ? 'Y' : 'N') + '</div><div class="vd-t"><b>정산 완료 · ' + it.result + ' 확정</b><span class="font-num">' + (v ? '내 촉 ' + v.side + ' ' + betLabel(v) + (v.correct ? ' · 적중 ' + sg(v.net) : ' · 오답 ' + sg(-v.amount)) : '이 이슈에는 참여하지 않았어요') + '</span></div>' + extra + '</div></div>';
@@ -362,7 +391,21 @@
   }
 
   /* ---------- 내 촉 ---------- */
+  // 정산 완료 항목: 항목 전체 탭 + 우측 하단 명시적 [인증 카드] 버튼 (버튼 안에 버튼을 중첩하지 않도록 article 구조)
   function predCard(it, v) {
+    if (it.status !== 'settled') return predCardBtn(it, v);
+    var win = !!v.correct, act = win ? 'card' : 'flop', unseen = !Store.isSeen(it.id);
+    var res = win ? '<span class="res win">적중</span>' : '<span class="res lose">오답</span>';
+    var pts = win ? '<span class="pts num win">' + sg(v.net) + '</span>' : '<span class="pts num lose">' + sg(-v.amount) + '</span>';
+    var hint = win ? (v.beatOfficial ? esc(offShort(it.officialLabel)) + ' 이김' : '') : ic('zap', 13) + '반대 적중 ' + Store.reverseRate(v) + '%';
+    return '<article class="card pred pc' + (win ? '' : ' flop') + '" data-action="' + act + '" data-id="' + it.id + '">' +
+      '<div class="pred-top"><span><span class="badge c-' + it.category + '">' + it.category + '</span>' + (unseen ? '<span class="new-dot" role="img" aria-label="확인하지 않은 결과"></span>' : '') + '</span><span>' + Store.fmtAgo(v.t) + ' 예측</span></div>' +
+      '<div class="pred-q">' + esc(it.question) + '</div>' +
+      '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '올인 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
+      '<div class="pc-foot"><span class="share-hint' + (win ? '' : ' flop') + '">' + hint + '</span>' +
+      '<button type="button" class="pc-share' + (win ? '' : ' flop') + '" data-action="' + act + '" data-id="' + it.id + '" aria-label="' + (win ? '적중' : '똥촉') + ' 인증 카드 열기">' + ic('share', 13) + '인증 카드</button></div></article>';
+  }
+  function predCardBtn(it, v) {
     var settled = it.status === 'settled';
     var res = !settled ? '<span class="res wait">결과 대기</span>' : (v.correct ? '<span class="res win">적중</span>' : '<span class="res lose">오답</span>');
     var pts = !settled ? '<span class="pts num">' + N(v.payout) + 'P <small class="muted" style="font-size:11px">수령 예상</small></span>' : (v.correct ? '<span class="pts num win">' + sg(v.net) + '</span>' : '<span class="pts num lose">' + sg(-v.amount) + '</span>');
@@ -535,41 +578,138 @@
     var rb = Store.repBadge();
     return rb ? { text: rb.text, line: rb.line } : (t ? { text: t.text, line: t.line } : null);
   }
-  function openCard(id) {
-    var it = Store.issue(id), v = Store.myVote(id);
-    if (!it || !v || !v.correct) return;
-    var data = {
-      question: it.question, category: it.category, side: v.side, prob: v.prob, amount: v.amount, allin: !!v.allin, payout: v.payout, net: v.net,
-      streak: v.streakAt || Store.me().streak, badge: cardBadge(it, 'god'),
-      beatOfficial: !!v.beatOfficial, officialShort: offShort(it.officialLabel), officialLabel: it.officialLabel, officialProb: it.officialProb,
-      series: it.series.filter(function (p) { return !p.final; }), settledText: Store.fmtClock(v.settledAt || Date.now())
-    };
-    closeModal();
-    cardJob = { draw: function () { ShareCard.draw($('#share-canvas'), data); }, text: it.question + (data.badge ? data.badge.text : '') };
-    modalRoot.innerHTML = '<div class="modal center" data-action="modal-bg" role="dialog" aria-modal="true" aria-label="적중 인증 카드"><div class="cardwrap"><canvas id="share-canvas" role="img" aria-label="적중 인증 카드 미리보기: ' + N(v.amount) + '포인트 베팅, ' + N(v.net) + '포인트 획득"></canvas>' +
-      '<div class="row"><button type="button" class="btn yes" data-action="save-card">이미지로 저장하기</button><button type="button" class="btn dim" data-action="modal-close" aria-label="인증 카드 닫기">닫기</button></div></div></div>';
-    document.body.classList.add('lock');
-    cardJob.draw();
-    refreshCardAfterFonts(cardJob); // 웹폰트가 뒤늦게 받아지면 미리보기를 다시 그림
+  /* ---------- 인증 카드 진입 동선: 확인 처리 · 다건 내비게이션 ---------- */
+  // 카드를 열면 해당 이슈를 '확인함'으로 저장 (닫을 때 closeModal 에서도 한 번 더 저장). 미확인 2건 이상이면 q(큐)로 연속 보기
+  function beginCard(id, q, qi) {
+    cardCtx = { id: id, queue: q && q.length >= 2 ? q : null, idx: qi || 0 };
+    Store.markSeen(id);
+    refreshTabDot();
   }
-
-  /* ---------- 모달: 인간 지표(똥촉) 인증 카드 (오답 정산 이슈) ---------- */
-  function openFlopCard(id) {
+  // 카드 하단 페이저(‹ 1 / 3 ›): 미확인 2건 이상(큐가 있을 때)만 [이미지로 저장하기] 바로 위에 표시. 카드 본체는 건드리지 않음
+  function pagerHtml() {
+    var c = cardCtx;
+    if (!c || !c.queue) return '';
+    var n = c.queue.length;
+    return '<div class="rs-pager" role="group" aria-label="정산 결과 카드 탐색">' +
+      '<button type="button" class="rs-arr" data-action="result-prev" aria-label="이전 결과"' + (c.idx <= 0 ? ' disabled' : '') + '>' + ic('chevL', 18) + '</button>' +
+      '<span class="rs-cnt font-num" aria-live="polite">' + (c.idx + 1) + ' / ' + n + '</span>' +
+      '<button type="button" class="rs-arr" data-action="result-next" aria-label="다음 결과"' + (c.idx >= n - 1 ? ' disabled' : '') + '>' + ic('chevR', 18) + '</button></div>';
+  }
+  // 카드를 좌우로 넘김(버튼 · 스와이프 · 방향키 공통). 모달은 그대로 두고 캔버스만 약 200ms 슬라이드+페이드로 교체
+  function stepCard(d) {
+    var c = cardCtx;
+    if (!c || !c.queue || cardBusy) return;
+    var ni = c.idx + d;
+    if (ni < 0 || ni >= c.queue.length) return;
+    var sp = cardSpec(c.queue[ni]), cv = $('#share-canvas');
+    if (!sp || !cv) return;
+    cardBusy = true;
+    setTimeout(function () { cardBusy = false; }, 600); // 안전장치: 애니메이션 콜백이 누락돼도 입력이 영구 잠기지 않게
+    c.idx = ni; c.id = c.queue[ni];
+    Store.markSeen(c.id); refreshTabDot();           // 실제로 화면에 띄운 카드만 즉시 '확인함' 저장
+    var job = makeCardJob(sp); cardJob = job;         // 저장 버튼은 항상 지금 보고 있는 카드를 기준으로 PNG 생성
+    var apply = function () {
+      if (cardCtx !== c || !cv.isConnected) return false;
+      var md = $('.modal', modalRoot), sv = $('[data-action="save-card"]', modalRoot), pg = $('.rs-pager', modalRoot);
+      if (md) md.setAttribute('aria-label', sp.label);
+      cv.setAttribute('aria-label', sp.alt);
+      if (sv) { sv.className = 'btn ' + sp.btn; sv.setAttribute('data-name', sp.name); } // 문구·위치는 고정, 카드 종류별 색만 기존 규칙대로
+      if (pg) {
+        var n = c.queue.length, bs = pg.querySelectorAll('.rs-arr');
+        pg.querySelector('.rs-cnt').textContent = (c.idx + 1) + ' / ' + n;
+        bs[0].disabled = c.idx <= 0; bs[1].disabled = c.idx >= n - 1;
+      }
+      job.draw(); refreshCardAfterFonts(job);
+      return true;
+    };
+    if (!cv.animate) { apply(); cardBusy = false; return; }
+    var out = cv.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(' + (-d * 24) + 'px)' }], { duration: 100, easing: 'ease-in', fill: 'forwards' });
+    out.onfinish = function () {
+      if (!apply()) { cardBusy = false; return; }
+      var inn = cv.animate([{ opacity: 0, transform: 'translateX(' + (d * 24) + 'px)' }, { opacity: 1, transform: 'translateX(0)' }], { duration: 100, easing: 'ease-out' });
+      out.cancel();
+      inn.onfinish = function () { cardBusy = false; };
+    };
+  }
+  // 정산 결과(적중/똥촉)에 맞는 카드 모달을 연다. opt = {queue, idx} 가 없으면 현재 미확인 목록으로 큐를 구성
+  function openResult(id, opt) {
+    var it = Store.issue(id), v = Store.myVote(id), q = null, idx = 0;
+    if (!it || !v || it.status !== 'settled') return false;
+    if (opt && opt.queue) { q = opt.queue; idx = opt.idx || 0; }
+    else if (opt && opt.single) { q = null; } // 배너 등 '개별 카드' 진입: 페이저 없이 해당 카드만
+    else {
+      var un = Store.unseenResults();
+      if (un.indexOf(id) >= 0 && un.length >= 2) { q = [id].concat(un.filter(function (x) { return x !== id; })); }
+    }
+    if (v.correct) openCard(id, q, idx); else openFlopCard(id, q, idx);
+    return true;
+  }
+  function refreshTabDot() {
+    var n = Store.unseenResults().length, dot = $('#me-dot'), a = tabbar.querySelector('a[data-tab="me"]');
+    if (dot) dot.hidden = n < 1;
+    if (a) { if (n) a.setAttribute('aria-label', '내 촉, 확인하지 않은 정산 결과 ' + n + '건'); else a.removeAttribute('aria-label'); }
+  }
+  // 카드를 닫은 뒤 확인 상태를 화면(홈 배너 · 내 촉 목록 · 탭 점)에 반영
+  function refreshResultUi() {
+    refreshTabDot();
+    if (curPage === 'home' || curPage === 'me') route(true);
+  }
+  // 홈 최초 진입 시 미확인 결과가 있으면 첫 번째 카드를 자동으로 띄움 (세션당 1회)
+  function maybeAutoResult() {
+    if (autoShown) return;
+    autoShown = true;
+    var un = Store.unseenResults();
+    if (!un.length) return;
+    setTimeout(function () { if (curPage === 'home' && !modalRoot.firstChild) openResult(un[0]); }, 250);
+  }
+  // 카드 1장의 데이터/메타(접근성 문구 · 저장 파일명 · 저장 버튼 색). 카드 본체(ShareCard.draw / drawFlop)는 그대로 사용
+  function cardSpec(id) {
     var it = Store.issue(id), v = Store.myVote(id);
-    if (!it || !v || it.status !== 'settled' || v.correct) return;
-    var data = {
+    if (!it || !v || it.status !== 'settled') return null;
+    if (v.correct) {
+      var data = {
+        question: it.question, category: it.category, side: v.side, prob: v.prob, amount: v.amount, allin: !!v.allin, payout: v.payout, net: v.net,
+        streak: v.streakAt || Store.me().streak, badge: cardBadge(it, 'god'),
+        beatOfficial: !!v.beatOfficial, officialShort: offShort(it.officialLabel), officialLabel: it.officialLabel, officialProb: it.officialProb,
+        series: it.series.filter(function (p) { return !p.final; }), settledText: Store.fmtClock(v.settledAt || Date.now())
+      };
+      return { id: id, kind: 'win', data: data, text: it.question + (data.badge ? data.badge.text : ''), btn: 'yes', name: 'chok-적중인증카드.png',
+        label: '적중 인증 카드', alt: '적중 인증 카드 미리보기: ' + N(v.amount) + '포인트 베팅, ' + N(v.net) + '포인트 획득' };
+    }
+    var fd = {
       question: it.question, category: it.category, side: v.side, prob: v.prob, amount: v.amount, allin: !!v.allin, net: -v.amount, result: it.result, rev: Store.reverseRate(v),
       oppProfit: Math.max(0, Math.round(v.amount * 100 / Math.max(5, Math.min(95, 100 - v.prob))) - v.amount), // 반대편에 같은 금액을 걸었다면 얻었을 순수익
       badge: cardBadge(it, 'human'),
       officialLabel: it.officialLabel, officialProb: it.officialProb, settledText: Store.fmtClock(v.settledAt || Date.now())
     };
-    closeModal();
-    cardJob = { draw: function () { ShareCard.drawFlop($('#share-canvas'), data); }, text: it.question + (data.badge ? data.badge.text : '') };
-    modalRoot.innerHTML = '<div class="modal center" data-action="modal-bg" role="dialog" aria-modal="true" aria-label="인간 지표 인증 카드"><div class="cardwrap"><canvas id="share-canvas" role="img" aria-label="인간 지표(똥촉) 인증 카드 미리보기: 반대 적중률 ' + data.rev + '퍼센트"></canvas>' +
-      '<div class="row"><button type="button" class="btn red" data-action="save-card" data-name="chok-인간지표인증카드.png">이미지로 저장하기</button><button type="button" class="btn dim" data-action="modal-close" aria-label="인증 카드 닫기">닫기</button></div></div></div>';
+    return { id: id, kind: 'flop', data: fd, text: it.question + (fd.badge ? fd.badge.text : ''), btn: 'red', name: 'chok-인간지표인증카드.png',
+      label: '인간 지표 인증 카드', alt: '인간 지표(똥촉) 인증 카드 미리보기: 반대 적중률 ' + fd.rev + '퍼센트' };
+  }
+  function makeCardJob(sp) {
+    var fn = sp.kind === 'win' ? 'draw' : 'drawFlop';
+    return { draw: function () { ShareCard[fn]($('#share-canvas'), sp.data); }, text: sp.text };
+  }
+  // 모달 구성: 캔버스 → (2건 이상일 때만) 하단 페이저 → [이미지로 저장하기] / [닫기] (버튼 문구·위치 고정)
+  function openCardModal(sp, q, qi) {
+    closeModal(true);
+    cardBusy = false;
+    beginCard(sp.id, q, qi);
+    cardJob = makeCardJob(sp);
+    modalRoot.innerHTML = '<div class="modal center" data-action="modal-bg" role="dialog" aria-modal="true" aria-label="' + sp.label + '"><div class="cardwrap' + (cardCtx.queue ? ' has-nav' : '') + '">' +
+      '<canvas id="share-canvas" role="img" aria-label="' + sp.alt + '"></canvas>' + pagerHtml() +
+      '<div class="row"><button type="button" class="btn ' + sp.btn + '" data-action="save-card" data-name="' + sp.name + '">이미지로 저장하기</button><button type="button" class="btn dim" data-action="modal-close" aria-label="인증 카드 닫기">닫기</button></div></div></div>';
     document.body.classList.add('lock');
     cardJob.draw();
-    refreshCardAfterFonts(cardJob);
+    refreshCardAfterFonts(cardJob); // 웹폰트가 뒤늦게 받아지면 미리보기를 다시 그림
+  }
+  function openCard(id, q, qi) {
+    var sp = cardSpec(id);
+    if (sp && sp.kind === 'win') openCardModal(sp, q, qi);
+  }
+  /* 인간 지표(똥촉) 인증 카드 (오답 정산 이슈) */
+  function openFlopCard(id, q, qi) {
+    var sp = cardSpec(id);
+    if (sp && sp.kind === 'flop') openCardModal(sp, q, qi);
   }
 
   /* ---------- 모달: 어드민 ---------- */
@@ -602,6 +742,7 @@
       '<label>정산 기준<input name="criteria" placeholder="예) 공식 차트 마감 시점 기준 정산" maxlength="80"></label>' +
       '<div class="two"><label>공식 예상 이름<input name="officialLabel" placeholder="시장 컨센서스" maxlength="14"></label><label>공식 YES 확률(%)<input name="officialProb" type="number" min="1" max="99" value="40"></label></div>' +
       '<button class="btn block" type="submit">이슈 추가</button></form>' +
+      '<button type="button" class="ad-replay" data-action="replay-results">테스트: 미확인 결과 팝업 다시 보기</button>' +
       '<button class="danger" data-action="reset">데모 초기화</button></div></div></div>';
     document.body.classList.add('lock');
   }
@@ -610,7 +751,39 @@
     if (l) l.innerHTML = adminHtml();
     if (t) t.innerHTML = adminToolsHtml();
   }
-  function closeModal() { betCtx = null; modalRoot.innerHTML = ''; document.body.classList.remove('lock'); }
+  // 어드민 정산 직후: 어드민 모달을 부드럽게(페이드) 닫고 약 300ms 뒤 방금 정산된 이슈의 인증 카드 모달을 연다
+  // 어드민 테스트: 확인 기록(seenResultIds · bannerClosedIds)을 초기화 → 어드민 닫기 → 홈 자동 팝업을 즉시 실행
+  function replayResultsTest() {
+    var n = Store.resetSeenResults();
+    if (!n) return toast('다시 볼 정산 결과가 없어요', '내가 베팅한 이슈가 정산되면 여기서 다시 확인할 수 있어요', '');
+    autoShown = true; // 라우터의 '최초 진입' 자동 팝업과 중복되지 않게, 아래에서 직접 한 번만 실행
+    var m = modalRoot.querySelector('.modal');
+    if (m) m.classList.add('closing');
+    setTimeout(function () {
+      closeModal(true);
+      if (location.hash !== '#/home') location.hash = '#/home'; else route(true); // 홈이 아니면 홈으로 이동, 홈이면 배너·탭 점 갱신
+      setTimeout(function () {
+        if (curPage !== 'home' || modalRoot.firstChild) return;
+        var un = Store.unseenResults();
+        if (un.length) openResult(un[0]);
+      }, 150);
+    }, 200);
+  }
+  function showResultAfterAdmin(id) {
+    var m = modalRoot.querySelector('.modal');
+    if (m) m.classList.add('closing');
+    setTimeout(function () { if (m && m.isConnected && !cardCtx) closeModal(true); }, 200);
+    setTimeout(function () {
+      if (modalRoot.querySelector('.cardwrap') || modalRoot.querySelector('.sheet.bet')) return; // 그사이 다른 모달이 열렸으면 건드리지 않음
+      openResult(id);
+    }, 300);
+  }
+  // skipRefresh: 다른 모달로 바로 교체할 때(재렌더 불필요)
+  function closeModal(skipRefresh) {
+    var c = cardCtx; cardCtx = null; betCtx = null; cardBusy = false;
+    modalRoot.innerHTML = ''; document.body.classList.remove('lock');
+    if (c) { Store.markSeen(c.id); if (skipRefresh !== true) refreshResultUi(); } // 카드를 닫을 때도 '확인함' 저장
+  }
 
   /* ---------- 라우터 ---------- */
   function setTab(name) {
@@ -643,6 +816,8 @@
     else { setTab('home'); renderHome(); }
     window.scrollTo(0, restoreY != null ? restoreY : (keepScroll === true ? y : 0));
     updateDetailTitle();
+    refreshTabDot();
+    if (page === 'home') maybeAutoResult(); // 홈 최초 진입 시 미확인 정산 결과 카드 자동 노출 (세션당 1회)
   }
   window.addEventListener('hashchange', function () { route(); });
 
@@ -671,6 +846,13 @@
     if (a === 'rktab') { rankTab = t.dataset.tab === 'flop' ? 'flop' : 'god'; return route(true); }
     if (a === 'rkcat') { rankCat = t.dataset.cat; return route(true); }
     if (a === 'save-card') return saveCard(t.dataset.name || 'chok-적중인증카드.png');
+
+    /* 정산 결과 진입 동선: 홈 배너 · 다건 내비게이션 */
+    if (a === 'replay-results') return replayResultsTest();
+    if (a === 'banner-open') return openResult(t.dataset.id, { single: true }); // 개별 진입: 페이저 없음
+    if (a === 'banner-close') { Store.closeResultBanner(t.dataset.id); return route(true); }
+    if (a === 'result-prev') return stepCard(-1);
+    if (a === 'result-next') return stepCard(1);
 
     /* 베팅 바텀시트 */
     if (a === 'bet') return openBet(t.dataset.id, t.dataset.side);
@@ -723,7 +905,7 @@
         toast('적중 성공! ' + sg(res.net) + ' 순수익', '원금 포함 ' + N(res.payout) + 'P 가용 포인트로 지급 · 🔥 ' + res.streak + '연속 적중' + vs + (afterRank !== beforeRank ? ' · 랭킹 ' + beforeRank + '위 → ' + afterRank + '위' : ''), 'success', 4600);
       } else {
         var sid = t.dataset.id;
-        toast('아쉽게 빗나갔어요! 인간 지표에 한 걸음 더 가까워졌습니다', sg(-res.amount) + ' 반영 · 탭하면 인간 지표 인증 카드를 열어요' + (res.vs === 'lose' ? ' · 공식 예상 +1패' : ''), 'violet', 7000, function () {
+        toast('아쉽게 빗나갔어요! 인간 지표에 한 걸음 더 가까워졌습니다', sg(-res.amount) + ' 반영 · 인간 지표 인증 카드가 곳 열려요' + (res.vs === 'lose' ? ' · 공식 예상 +1패' : ''), 'violet', 7000, function () {
           meTab = 'done';
           if (location.hash === '#/me') route(true); else location.hash = '#/me';
           openFlopCard(sid);
@@ -734,6 +916,7 @@
       if (fresh.length) setTimeout(function () { toast('새 뱃지 획득!', fresh.join(' · '), 'success', 4800); }, 700);
       refreshAdmin();
       route(true);
+      if (res.voted) showResultAfterAdmin(t.dataset.id); // 내가 베팅한 이슈를 정산했으면 어드민을 닫고 인증 카드를 바로 띄움
       return;
     }
     if (a === 'reset') {
@@ -762,6 +945,27 @@
     }
   });
 
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') return closeModal();
+    // PC 미리보기: 다건 결과 모달에서 ←/→ 로 카드 넘기기
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && cardCtx && cardCtx.queue && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault(); stepCard(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+  });
+
+  /* 카드 좌우 스와이프: 가로 이동 ≥ 40px 이고 세로 이동보다 클 때만 전환 (세로 스크롤·뒤로가기 제스처와 충돌 방지 위해 CSS touch-action: pan-y) */
+  var swipe = null;
+  modalRoot.addEventListener('touchstart', function (e) {
+    var cv = e.target.closest && e.target.closest('#share-canvas');
+    if (!cv || !cardCtx || !cardCtx.queue || e.touches.length !== 1) { swipe = null; return; }
+    swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  modalRoot.addEventListener('touchend', function (e) {
+    var s = swipe; swipe = null;
+    if (!s || !e.changedTouches.length) return;
+    var dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) stepCard(dx < 0 ? 1 : -1); // 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전
+  }, { passive: true });
+  modalRoot.addEventListener('touchcancel', function () { swipe = null; }, { passive: true });
   route();
 })();
