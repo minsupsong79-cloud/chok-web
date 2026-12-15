@@ -10,6 +10,9 @@
   var betCtx = null; // 열려 있는 베팅 바텀시트 상태 {id, side, key}
   var cardCtx = null; // 열려 있는 인증 카드 상태 {id, queue(미확인 결과 id 스냅샷), idx} — 열고 닫을 때 '확인함' 처리
   var cardBusy = false; // 카드 전환 애니메이션(약 200ms) 중에는 추가 전환 입력 무시
+  var freshIds = [];     // 방금 일괄 읽음 처리된 정산 결과 id — '내 촉'에 머무는 동안만 NEW 배지 표시(메모리 임시 상태, 저장 안 함, 다른 화면으로 가면 비움)
+  var meVisible = false; // '정산 완료된 예측' 목록이 화면에 노출 중인지(IntersectionObserver 결과)
+  var meIO = null, meArmed = false, meRenderAt = 0; // '정산 완료된 예측' 목록 노출 감지(IntersectionObserver) · 유저가 직접 스크롤하기 전에는 작동하지 않음
   var autoShown = false; // 홈 최초 진입 자동 팝업은 세션당 1회
   var logoMark = $('#logo-mark');
   if (logoMark && window.ChokLogo) logoMark.innerHTML = ChokLogo.svg(30, { decorative: true }); // 헤더 브랜드 심볼 (투명 배경 SVG)
@@ -399,7 +402,7 @@
     var pts = win ? '<span class="pts num win">' + sg(v.net) + '</span>' : '<span class="pts num lose">' + sg(-v.amount) + '</span>';
     var hint = win ? (v.beatOfficial ? esc(offShort(it.officialLabel)) + ' 이김' : '') : ic('zap', 13) + '반대 적중 ' + Store.reverseRate(v) + '%';
     return '<article class="card pred pc' + (win ? '' : ' flop') + '" data-action="' + act + '" data-id="' + it.id + '">' +
-      '<div class="pred-top"><span><span class="badge c-' + it.category + '">' + it.category + '</span>' + (unseen ? '<span class="new-dot" role="img" aria-label="확인하지 않은 결과"></span>' : '') + '</span><span>' + Store.fmtAgo(v.t) + ' 예측</span></div>' +
+      '<div class="pred-top"><span><span class="badge c-' + it.category + '">' + it.category + '</span>' + (unseen ? '<i class="alert-dot new-dot" role="img" aria-label="확인하지 않은 결과"></i>' : (freshIds.indexOf(it.id) >= 0 ? '<span class="new-tag">NEW</span>' : '')) + '</span><span>' + Store.fmtAgo(v.t) + ' 예측</span></div>' +
       '<div class="pred-q">' + esc(it.question) + '</div>' +
       '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '올인 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
       '<div class="pc-foot"><span class="share-hint' + (win ? '' : ' flop') + '">' + hint + '</span>' +
@@ -426,6 +429,7 @@
     var prog = mine.filter(function (i) { return i.status !== 'settled'; });
     var done = mine.filter(function (i) { return i.status === 'settled'; }).sort(function (a, b) { return Store.myVote(b.id).t - Store.myVote(a.id).t; });
     var shown = meTab === 'progress' ? prog : done;
+    var unseenN = Store.unseenResults().length; // 미확인 정산 결과 건수 (힌트 바 · 세그먼트 탭 닷 · 항목 닷 · 하단 탭 닷이 같은 값을 공유)
 
     // 보유 뱃지: 카테고리 타이틀 + 달성형(카테고리 3연승 · 역지표 각성) + 일반 달성
     var cats = Store.catSummary(), titles = Store.myTitles(), ach = Store.achievements(), earned = [];
@@ -445,6 +449,7 @@
     }).join('');
     viewEl.className = 'view';
     viewEl.innerHTML =
+      (unseenN > 0 ? '<button type="button" class="me-hint" data-action="me-hint" aria-label="확인하지 않은 정산 결과 ' + unseenN + '건, 바로 보기"><i class="alert-dot" aria-hidden="true"></i><span class="mh-t">확인하지 않은 정산 결과 <b class="font-num">' + unseenN + '</b>건</span><span class="mh-go">바로 보기' + ic('chevR', 14) + '</span></button>' : '') +
       '<div class="card"><div class="profile"><div class="pf-av">' + esc(m.nick.charAt(0)) + '</div><div><div class="pf-name">' + esc(m.nick) + '</div><div class="pf-sub">촉이 좋은 예측러 · 누적 ' + m.settledCount + '건 정산</div></div></div>' +
       '<div class="as-grid" role="group" aria-label="내 포인트 자산">' +
       '<div class="as-cell"><small>가용 포인트</small><div class="num">' + N(w.avail) + '<span>P</span></div><em>베팅 가능</em></div>' +
@@ -463,11 +468,57 @@
       '<div class="vs-score"><span class="num w">' + m.vsWins + '승</span><span class="num l">' + m.vsLosses + '패</span><span class="tag">· ' + verdict + '</span></div>' +
       '<div class="vs-bar"><i class="w" style="width:' + wpct + '%"></i><i class="l" style="width:' + (100 - wpct) + '%"></i></div>' +
       '<div class="vs-note">내가 맞히고 공식 예상이 틀리면 승, 반대면 패로 기록돼요.</div></div>' +
-      '<div class="sec-title">내 예측 기록</div>' +
-      '<div class="seg"><button class="' + (meTab === 'progress' ? 'on' : '') + '" data-action="metab" data-tab="progress">진행 중인 예측 (' + prog.length + ')</button><button class="' + (meTab === 'done' ? 'on' : '') + '" data-action="metab" data-tab="done">정산 완료된 예측 (' + done.length + ')</button></div>' +
-      (shown.length ? shown.map(function (i) { return predCard(i, Store.myVote(i.id)); }).join('') :
-        '<div class="empty"><b>' + (meTab === 'progress' ? '진행 중인 예측이 없어요' : '정산 완료된 예측이 없어요') + '</b>' + (meTab === 'progress' ? '홈에서 이슈를 골라 YES/NO와 금액을 선택해 보세요.' : '어드민에서 이슈를 정산하면 여기에 쌓여요.') + '</div>');
+      '<div class="sec-title" id="me-records">내 예측 기록</div>' +
+      '<div class="seg"><button class="' + (meTab === 'progress' ? 'on' : '') + '" data-action="metab" data-tab="progress">진행 중인 예측 (' + prog.length + ')</button><button class="' + (meTab === 'done' ? 'on' : '') + '" data-action="metab" data-tab="done"><span class="seg-lb">정산 완료된 예측 (' + done.length + ')' + (unseenN > 0 ? '<i class="alert-dot seg-dot" role="img" aria-label="확인하지 않은 결과 있음"></i>' : '') + '</span></button></div>' +
+      '<div id="me-list">' + (shown.length ? shown.map(function (i) { return predCard(i, Store.myVote(i.id)); }).join('') :
+        '<div class="empty"><b>' + (meTab === 'progress' ? '진행 중인 예측이 없어요' : '정산 완료된 예측이 없어요') + '</b>' + (meTab === 'progress' ? '홈에서 이슈를 골라 YES/NO와 금액을 선택해 보세요.' : '어드민에서 이슈를 정산하면 여기에 쌓여요.') + '</div>') + '</div>';
+    meRenderAt = Date.now();
+    armMeObserver();
   }
+
+  /* ---------- '내 촉' 미확인 정산 결과 일괄 읽음 ---------- */
+  // 읽음 처리 시점은 3가지뿐: ① [바로 보기 ›] 클릭 ② '정산 완료된 예측' 탭 직접 클릭 ③ 유저가 직접 스크롤해 목록 영역이 화면에 노출될 때.
+  // 탭 진입 시 자동 탭 전환만으로는 절대 읽음 처리하지 않는다.
+  function markAllSeenBatch() {
+    var ids = Store.unseenResults();
+    if (!ids.length) return false;
+    ids.forEach(function (id) { Store.markSeen(id); }); // seenResultIds 에 일괄 추가·저장
+    freshIds = ids.slice();                              // 방금 읽음 처리된 항목 → 이 화면에 머무는 동안만 NEW 배지(메모리)
+    refreshTabDot();
+    if (curPage === 'me') route(true);                   // 힌트 바 · 세그먼트 닷 · 목록 닷 · 하단 탭 닷 즉시 소거 + NEW 배지 표시
+    return true;
+  }
+  // 목록 영역(#me-list)이 하단 탭바에 가려지는 90px을 제외한 화면 안에 있는지 직접 계산 (IntersectionObserver 미지원/지연 시 보조)
+  function listInView() {
+    var l = $('#me-list');
+    if (!l) return false;
+    var r = l.getBoundingClientRect();
+    return r.height > 0 && r.top < window.innerHeight - 90 && r.bottom > 0;
+  }
+  function maybeMarkOnView() {
+    if (curPage === 'me' && meTab === 'done' && meArmed && (meVisible || listInView())) markAllSeenBatch();
+  }
+  // '정산 완료된 예측' 목록 영역(#me-list) 노출 감지. 목록이 보일 때만, 그리고 유저가 직접 스크롤/휠/터치/키 입력을 한 뒤에만 작동
+  function armMeObserver() {
+    if (meIO) { meIO.disconnect(); meIO = null; }
+    meVisible = false;
+    var list = $('#me-list');
+    if (!list || meTab !== 'done' || !Store.unseenResults().length || !('IntersectionObserver' in window)) return;
+    meIO = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { meVisible = e.isIntersecting; });
+      maybeMarkOnView();
+    }, { rootMargin: '0px 0px -90px 0px', threshold: 0.05 }); // 하단 탭바에 가려지는 영역 제외
+    meIO.observe(list);
+  }
+  function userScrollIntent() { if (curPage === 'me' && !meArmed) { meArmed = true; maybeMarkOnView(); } }
+  window.addEventListener('wheel', userScrollIntent, { passive: true });
+  window.addEventListener('touchmove', userScrollIntent, { passive: true });
+  window.addEventListener('keydown', function (e) { if (/^(PageDown|PageUp|End|Home| |ArrowDown|ArrowUp)$/.test(e.key) && !modalRoot.firstChild) userScrollIntent(); });
+  // 렌더 직후(자동 스크롤 복원 등)에 발생하는 scroll 은 유저 입력으로 보지 않는다
+  window.addEventListener('scroll', function () {
+    if (curPage !== 'me' || Date.now() - meRenderAt <= 600) return;
+    meArmed = true; maybeMarkOnView(); // 렌더 600ms 이후의 스크롤 = 유저 스크롤 → 목록이 화면에 들어와 있으면 일괄 읽음
+  }, { passive: true });
 
   /* ---------- 모달: 출석 체크 ---------- */
   function attendInner() {
@@ -583,17 +634,31 @@
   function beginCard(id, q, qi) {
     cardCtx = { id: id, queue: q && q.length >= 2 ? q : null, idx: qi || 0 };
     Store.markSeen(id);
-    refreshTabDot();
+    refreshResultUi(); // 모달 뒤 화면(목록 닷 · 힌트 바 · 세그먼트 탭 닷 · 홈 배너)과 하단 탭 닷을 즉시 동기화
   }
-  // 카드 하단 페이저(‹ 1 / 3 ›): 미확인 2건 이상(큐가 있을 때)만 [이미지로 저장하기] 바로 위에 표시. 카드 본체는 건드리지 않음
-  function pagerHtml() {
+  // 모달 전용 탐색 UI(Canvas/PNG에는 그려지지 않음, DOM 오버레이)
+  // 1) 좌우 화살표: 카드 좌·우 가장자리, 이동할 카드가 있을 때만 표시(없으면 hidden). 큐가 없으면(1건) 아예 만들지 않음
+  function arrowsHtml() {
     var c = cardCtx;
     if (!c || !c.queue) return '';
     var n = c.queue.length;
-    return '<div class="rs-pager" role="group" aria-label="정산 결과 카드 탐색">' +
-      '<button type="button" class="rs-arr" data-action="result-prev" aria-label="이전 결과"' + (c.idx <= 0 ? ' disabled' : '') + '>' + ic('chevL', 18) + '</button>' +
-      '<span class="rs-cnt font-num" aria-live="polite">' + (c.idx + 1) + ' / ' + n + '</span>' +
-      '<button type="button" class="rs-arr" data-action="result-next" aria-label="다음 결과"' + (c.idx >= n - 1 ? ' disabled' : '') + '>' + ic('chevR', 18) + '</button></div>';
+    return '<button type="button" class="rs-arr l" data-action="result-prev" aria-label="이전 결과"' + (c.idx <= 0 ? ' hidden' : '') + '>' + ic('chevL', 16) + '</button>' +
+      '<button type="button" class="rs-arr r" data-action="result-next" aria-label="다음 결과"' + (c.idx >= n - 1 ? ' hidden' : '') + '>' + ic('chevR', 16) + '</button>';
+  }
+  // 2) 카드 아래 중앙 숫자 인디케이터 '1 / 3' (화살표 없음, 2건 이상일 때만)
+  function indicatorHtml() {
+    var c = cardCtx;
+    if (!c || !c.queue) return '';
+    return '<div class="rs-ind font-num" role="status" aria-live="polite" aria-label="정산 결과 ' + c.queue.length + '건 중 ' + (c.idx + 1) + '번째">' + (c.idx + 1) + ' / ' + c.queue.length + '</div>';
+  }
+  // 전환 후 화살표 표시 여부와 숫자를 현재 인덱스에 맞춤
+  function syncNav() {
+    var c = cardCtx, ind = $('.rs-ind', modalRoot);
+    if (!c || !c.queue) return;
+    var l = $('.rs-arr.l', modalRoot), r = $('.rs-arr.r', modalRoot);
+    if (l) l.hidden = c.idx <= 0;
+    if (r) r.hidden = c.idx >= c.queue.length - 1;
+    if (ind) { ind.textContent = (c.idx + 1) + ' / ' + c.queue.length; ind.setAttribute('aria-label', '정산 결과 ' + c.queue.length + '건 중 ' + (c.idx + 1) + '번째'); }
   }
   // 카드를 좌우로 넘김(버튼 · 스와이프 · 방향키 공통). 모달은 그대로 두고 캔버스만 약 200ms 슬라이드+페이드로 교체
   function stepCard(d) {
@@ -606,19 +671,15 @@
     cardBusy = true;
     setTimeout(function () { cardBusy = false; }, 600); // 안전장치: 애니메이션 콜백이 누락돼도 입력이 영구 잠기지 않게
     c.idx = ni; c.id = c.queue[ni];
-    Store.markSeen(c.id); refreshTabDot();           // 실제로 화면에 띄운 카드만 즉시 '확인함' 저장
+    Store.markSeen(c.id); refreshResultUi();         // 실제로 화면에 띄운 카드만 즉시 '확인함' 저장 + 뒤 화면 닷 즉시 소거
     var job = makeCardJob(sp); cardJob = job;         // 저장 버튼은 항상 지금 보고 있는 카드를 기준으로 PNG 생성
     var apply = function () {
       if (cardCtx !== c || !cv.isConnected) return false;
-      var md = $('.modal', modalRoot), sv = $('[data-action="save-card"]', modalRoot), pg = $('.rs-pager', modalRoot);
+      var md = $('.modal', modalRoot), sv = $('[data-action="save-card"]', modalRoot);
       if (md) md.setAttribute('aria-label', sp.label);
       cv.setAttribute('aria-label', sp.alt);
       if (sv) { sv.className = 'btn ' + sp.btn; sv.setAttribute('data-name', sp.name); } // 문구·위치는 고정, 카드 종류별 색만 기존 규칙대로
-      if (pg) {
-        var n = c.queue.length, bs = pg.querySelectorAll('.rs-arr');
-        pg.querySelector('.rs-cnt').textContent = (c.idx + 1) + ' / ' + n;
-        bs[0].disabled = c.idx <= 0; bs[1].disabled = c.idx >= n - 1;
-      }
+      syncNav();
       job.draw(); refreshCardAfterFonts(job);
       return true;
     };
@@ -689,14 +750,14 @@
     var fn = sp.kind === 'win' ? 'draw' : 'drawFlop';
     return { draw: function () { ShareCard[fn]($('#share-canvas'), sp.data); }, text: sp.text };
   }
-  // 모달 구성: 캔버스 → (2건 이상일 때만) 하단 페이저 → [이미지로 저장하기] / [닫기] (버튼 문구·위치 고정)
+  // 모달 구성: 카드 스테이지(캔버스 + 좌우 오버레이 화살표) → (2건 이상일 때만) 중앙 숫자 → [이미지로 저장하기] / [닫기] (버튼 문구·위치 고정)
   function openCardModal(sp, q, qi) {
     closeModal(true);
     cardBusy = false;
     beginCard(sp.id, q, qi);
     cardJob = makeCardJob(sp);
     modalRoot.innerHTML = '<div class="modal center" data-action="modal-bg" role="dialog" aria-modal="true" aria-label="' + sp.label + '"><div class="cardwrap' + (cardCtx.queue ? ' has-nav' : '') + '">' +
-      '<canvas id="share-canvas" role="img" aria-label="' + sp.alt + '"></canvas>' + pagerHtml() +
+      '<div class="cardstage"><canvas id="share-canvas" role="img" aria-label="' + sp.alt + '"></canvas>' + arrowsHtml() + '</div>' + indicatorHtml() +
       '<div class="row"><button type="button" class="btn ' + sp.btn + '" data-action="save-card" data-name="' + sp.name + '">이미지로 저장하기</button><button type="button" class="btn dim" data-action="modal-close" aria-label="인증 카드 닫기">닫기</button></div></div></div>';
     document.body.classList.add('lock');
     cardJob.draw();
@@ -755,6 +816,7 @@
   // 어드민 테스트: 확인 기록(seenResultIds · bannerClosedIds)을 초기화 → 어드민 닫기 → 홈 자동 팝업을 즉시 실행
   function replayResultsTest() {
     var n = Store.resetSeenResults();
+    freshIds = [];
     if (!n) return toast('다시 볼 정산 결과가 없어요', '내가 베팅한 이슈가 정산되면 여기서 다시 확인할 수 있어요', '');
     autoShown = true; // 라우터의 '최초 진입' 자동 팝업과 중복되지 않게, 아래에서 직접 한 번만 실행
     var m = modalRoot.querySelector('.modal');
@@ -809,10 +871,21 @@
       restoreY = navCtx.y;
       if (page === 'me' && (navCtx.meTab === 'progress' || navCtx.meTab === 'done')) meTab = navCtx.meTab;
     }
+    if (page !== 'me') freshIds = [];                       // NEW 배지는 '내 촉'에 머무는 동안만
+    if (page === 'me' && prev !== 'me') { meArmed = false; freshIds = []; } // 새로 진입: 유저 스크롤 전에는 읽음 처리 없음
     curPage = page;
     if (page === 'issue') { setTab('issue'); renderDetail(parts[1]); }
     else if (page === 'rank') { setTab('rank'); renderRank(); }
-    else if (page === 'me') { setTab('me'); renderMe(); }
+    else if (page === 'me') {
+      // '내 촉'에 새로 진입할 때만(상세에서 복귀해 이전 탭을 복원하는 경우·같은 화면 재렌더 제외) 기본 탭 자동 선택:
+      // 미확인 정산 결과가 있거나, 진행 중 0건 + 정산 완료 1건 이상이면 '정산 완료된 예측'
+      if (prev !== 'me' && restoreY == null) {
+        var mineV = Store.issues().filter(function (i) { return Store.myVote(i.id); });
+        var nProg = mineV.filter(function (i) { return i.status !== 'settled'; }).length, nDone = mineV.length - nProg;
+        meTab = (Store.unseenResults().length > 0 || (nProg === 0 && nDone > 0)) ? 'done' : 'progress';
+      }
+      setTab('me'); renderMe();
+    }
     else { setTab('home'); renderHome(); }
     window.scrollTo(0, restoreY != null ? restoreY : (keepScroll === true ? y : 0));
     updateDetailTitle();
@@ -839,7 +912,11 @@
     }
     if (a === 'onlynew') { onlyNew = !onlyNew; return route(true); }
     if (a === 'cat') { homeCat = t.dataset.cat; return route(true); }
-    if (a === 'metab') { meTab = t.dataset.tab; return route(true); }
+    if (a === 'metab') {
+      meTab = t.dataset.tab;
+      if (meTab === 'done' && markAllSeenBatch()) return; // 정산 완료 탭을 직접 눌렀을 때 일괄 읽음
+      return route(true);
+    }
     if (a === 'goto') { location.hash = '#/issue/' + t.dataset.id; return; }
     if (a === 'card') return openCard(t.dataset.id);
     if (a === 'flop') return openFlopCard(t.dataset.id);
@@ -849,6 +926,13 @@
 
     /* 정산 결과 진입 동선: 홈 배너 · 다건 내비게이션 */
     if (a === 'replay-results') return replayResultsTest();
+    if (a === 'me-hint') { // 내 촉 상단 힌트 바: '정산 완료된 예측' 탭 활성화 후 목록 영역으로 부드럽게 스크롤
+      meTab = 'done';
+      if (!markAllSeenBatch()) route(true);             // [바로 보기 ›] 클릭 = 일괄 읽음 (힌트 바·닷이 즉시 사라지고 NEW 배지 표시)
+      var rec = $('#me-records');
+      if (rec) rec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     if (a === 'banner-open') return openResult(t.dataset.id, { single: true }); // 개별 진입: 페이저 없음
     if (a === 'banner-close') { Store.closeResultBanner(t.dataset.id); return route(true); }
     if (a === 'result-prev') return stepCard(-1);

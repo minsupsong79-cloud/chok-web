@@ -158,17 +158,18 @@
   // 상단 40%(≈y 230~768) 영역의 세로 중앙에 대형 숫자를 배치하고 기준선 y 반환
   // 글자 높이를 고정(CAP_TARGET)해 두 카드의 숫자 크기가 같게 보이도록 크기를 역산하고, 폭이 넘칠 때만 줄인다
   // 숫자 기준선(하단)을 고정 → 아래 흰색 카피와의 간격이 항상 일정(약 100px), 크기가 줄어도 간격 유지
-  var CAP_TARGET = 264, NUM_BASE = 830;
-  function bigNumBlock(ctx, text, color) {
+  // v2.3.4: 기준선(base)은 히어로 블록 배치(layoutHero)가 질문 높이에 맞춰 정해서 넘겨 준다
+  var CAP_TARGET = 264;
+  function bigNumBlock(ctx, text, color, base) {
     var size = 300, cap = digitHeight(ctx, size);
     size = Math.max(96, Math.round(size * CAP_TARGET / cap / 2) * 2);
     size = fitNumSize(ctx, text, W - PX * 2 + 8, size);
-    var base = NUM_BASE;
     drawBigNum(ctx, text, PX - 4, base, size, color);
     return base;
   }
 
   // 하단: 이슈 질문과 'chok.kr' 사이에 가는 구분선 1개 + 우측 정렬 'chok.kr' (1줄, '돈 말고 촉' 문구 삭제)
+  // v2.3.4: 질문이 상단으로 올라가 푸터는 구분선 + chok.kr 만 남음 → 원래 간격으로 복원
   var RULE_Y = H - 148, FOOT_Y = H - 88;
   function footer(ctx, color, ruleColor) {
     ctx.fillStyle = ruleColor; ctx.fillRect(PX, RULE_Y, W - PX * 2, 2);
@@ -176,12 +177,43 @@
     font(ctx, 34, 700, 'num', 0); ctx.textAlign = 'right'; ctx.fillText('chok.kr', W - PX, FOOT_Y);
     ctx.textAlign = 'left';
   }
-  // 최하단 이슈 정보 (작은 본문, 최대 3줄) — 푸터 바로 위에 하단 정렬
-  function issueInfo(ctx, text, color) {
-    font(ctx, 32, 700, 'ko', -0.01);
-    var lines = wrap(ctx, stripEmoji(text), W - PX * 2, 3), lh = 48, last = RULE_Y - 44;
+  // 이슈 질문 (v2.3.4: 헤더 바로 아래로 이동) — Pretendard 700, 48px, 줄간격 1.38(66px), 어절 단위(keep-all) 줄바꿈, 최대 3줄
+  // 3줄을 넘으면 44px까지 줄이고 그래도 넘치면 말줄임(…). 첫 줄 기준선 y=268(헤더 마크 하단 155 → 글자 윗선까지 약 78px ≈ 모바일 프리뷰 28px)
+  // 반환: 질문 블록 아래 끝 y (히어로 배치의 상단 경계로 사용)
+  var Q_BASE = 268;
+  function questionBlock(ctx, text, color) {
+    var clean = stripEmoji(text), size = 48;
+    font(ctx, size, 700, 'ko', -0.01);
+    while (size > 44 && wrap(ctx, clean, W - PX * 2, 9).length > 3) { size -= 2; font(ctx, size, 700, 'ko', -0.01); }
+    var lines = wrap(ctx, clean, W - PX * 2, 3), lh = Math.round(size * 1.38);
     ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    lines.forEach(function (ln, i) { ctx.fillText(ln, PX, last - (lines.length - 1 - i) * lh); });
+    lines.forEach(function (ln, i) { ctx.fillText(ln, PX, Q_BASE + i * lh); });
+    return Q_BASE + (lines.length - 1) * lh; // 질문 마지막 줄 기준선 (한글 글자 아랫선과 거의 같음)
+  }
+  // 히어로 블록(대형 수치 → 결과 카피 → 배지/서브 → 베팅 한 줄)을 '질문 마지막 줄 ~ 구분선' 사이의 수직 중앙에 배치.
+  // 폰트가 바뀌거나 로딩 전후로 글자 높이가 달라져도 어긋나지 않도록, 같은 함수를 임시 캔버스에 한 번 먼저 그려
+  // 실제로 잉크가 칠해진 첫 줄/마지막 줄을 픽셀로 측정한 뒤 위·아래 여백이 같도록 기준선을 정한다. (프리뷰와 PNG는 같은 코드)
+  var SCRATCH = null;
+  function measureInk(drawHero, probe) {
+    if (!SCRATCH) { SCRATCH = document.createElement('canvas'); SCRATCH.width = W; SCRATCH.height = H; }
+    var sc = SCRATCH.getContext('2d', { willReadFrequently: true });
+    sc.setTransform(1, 0, 0, 1, 0, 0); sc.clearRect(0, 0, W, H);
+    drawHero(sc, probe);
+    var data = sc.getImageData(0, 0, W, H).data, first = -1, last = -1, y, x, row;
+    for (y = 0; y < H; y++) {
+      row = y * W * 4;
+      for (x = 0; x < W; x += 2) { if (data[row + x * 4 + 3] > 24) { if (first < 0) first = y; last = y; break; } }
+    }
+    return first < 0 ? null : { top: first - probe, bottom: last - probe }; // 기준선 대비 잉크 상·하단 오프셋
+  }
+  function layoutHero(ctx, qBase, drawHero) {
+    var probe = 900, m = null;
+    try { m = measureInk(drawHero, probe); } catch (e) { m = null; }
+    if (!m) m = { top: -CAP_TARGET, bottom: 700 };                  // 측정 불가 시 근사값
+    var heroH = m.bottom - m.top;
+    var free = RULE_Y - qBase - heroH;                              // 질문 아랫선 ~ 구분선 사이에서 히어로를 뺀 남는 높이
+    var gap = Math.max(48, free / 2);                               // 위·아래 같은 여백(최소 48px 안전 마진)
+    return drawHero(ctx, Math.round(qBase + gap - m.top));
   }
   // 메인 카피 (흰색 Pretendard 700, 최대 2줄) → 마지막 줄 기준선 반환
   function mainCopy(ctx, text, y0) {
@@ -201,30 +233,34 @@
     var ctx = canvas.getContext('2d');
     ctx.fillStyle = GREEN; ctx.fillRect(0, 0, W, H);
 
+    // 1) 헤더 → 2) 질문(헤더 바로 아래) → 3) 히어로(질문~구분선 사이 수직 균형) → 4) 푸터(구분선 + chok.kr)
     topBar(ctx, GREEN, CAT_EN[d.category] || '', '#FFFFFF');
-    bigNumBlock(ctx, '+' + fmt(d.net) + 'P', INK);
+    var qBottom = questionBlock(ctx, d.question, INK);
 
     var minority = d.prob < 50;
-    var y = mainCopy(ctx, minority ? '남들 다 틀릴 때 나만 맞힘' : '이번 촉은 제대로 꽂혔다', 980);
-
-    // 서브 배지: 얇은 블랙 단색 테두리 알약 (이모지 없음)
     var title = d.badge ? stripEmoji(d.badge.text) : '';
     var sub = (title ? title + ' · ' : '') + (minority ? '소수 ' : '') + d.prob + '% 적중';
-    var fs = 34;
-    font(ctx, fs, 700, 'ko', -0.01);
-    while (fs > 26 && ctx.measureText(sub).width + 76 > W - PX * 2) { fs -= 2; font(ctx, fs, 700, 'ko', -0.01); }
-    var pw = ctx.measureText(sub).width + 76, ph = 80, py = y + 64;
-    rr(ctx, PX, py, pw, ph, ph / 2);
-    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(sub, PX + 38, py + ph / 2 + 2);
-    ctx.textBaseline = 'alphabetic';
+    layoutHero(ctx, qBottom, function (c, base) {
+      bigNumBlock(c, '+' + fmt(d.net) + 'P', INK, base);
+      var y = mainCopy(c, minority ? '남들 다 틀릴 때 나만 맞힘' : '이번 촉은 제대로 꽂혔다', base + 150);
 
-    // 내 베팅 한 줄 (예: 300P 베팅 · YES 적중)
-    font(ctx, 30, 700, 'ko', -0.01); ctx.fillStyle = INK;
-    ctx.fillText(betLine(d) + ' · ' + d.side + ' 적중', PX, py + ph + 62);
+      // 서브 배지: 얇은 블랙 단색 테두리 알약 (이모지 없음)
+      var fs = 34;
+      font(c, fs, 700, 'ko', -0.01);
+      while (fs > 26 && c.measureText(sub).width + 76 > W - PX * 2) { fs -= 2; font(c, fs, 700, 'ko', -0.01); }
+      var pw = c.measureText(sub).width + 76, ph = 80, py = y + 64;
+      rr(c, PX, py, pw, ph, ph / 2);
+      c.strokeStyle = INK; c.lineWidth = 3; c.stroke();
+      c.fillStyle = INK; c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.fillText(sub, PX + 38, py + ph / 2 + 2);
+      c.textBaseline = 'alphabetic';
 
-    issueInfo(ctx, d.question, INK);
+      // 내 베팅 한 줄 (예: 300P 베팅 · YES 적중)
+      font(c, 30, 700, 'ko', -0.01); c.fillStyle = INK;
+      c.fillText(betLine(d) + ' · ' + d.side + ' 적중', PX, py + ph + 62);
+      return py + ph + 62 + 8; // 히어로 아래 끝(하강부 포함)
+    });
+
     footer(ctx, INK, 'rgba(13,13,13,.4)');
   }
 
@@ -234,26 +270,31 @@
     var ctx = canvas.getContext('2d');
     ctx.fillStyle = CHARCOAL; ctx.fillRect(0, 0, W, H);
 
+    // 1) 헤더 → 2) 질문(헤더 바로 아래) → 3) 히어로(질문~구분선 사이 수직 균형) → 4) 푸터(구분선 + chok.kr)
     topBar(ctx, CHARCOAL, CAT_EN[d.category] || '', RED);
-    bigNumBlock(ctx, '\u2212' + fmt(d.amount) + 'P', RED);
+    var qBottom = questionBlock(ctx, d.question, GRAY);
 
-    var y = mainCopy(ctx, '내 반대로만 갔어도 부자였다', 980);
-
-    // 서브 카피: 시그널 레드 (이모지 없음)
     var title = d.badge && d.badge.line === 'human' ? stripEmoji(d.badge.text) : '공식 인간지표';
     var sub = title + ' · 반대로 갔다면 +' + fmt(d.oppProfit) + 'P';
-    var fs = 44;
-    font(ctx, fs, 700, 'ko', -0.02);
-    while (fs > 30 && wrap(ctx, sub, W - PX * 2, 9).length > 2) { fs -= 2; font(ctx, fs, 700, 'ko', -0.02); }
-    var lines = wrap(ctx, sub, W - PX * 2, 2), lh = Math.round(fs * 1.35), sy = y + 50 + fs;
-    ctx.fillStyle = RED; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    lines.forEach(function (ln, i) { ctx.fillText(ln, PX, sy + i * lh); });
+    layoutHero(ctx, qBottom, function (c, base) {
+      bigNumBlock(c, '\u2212' + fmt(d.amount) + 'P', RED, base);
+      var y = mainCopy(c, '내 반대로만 갔어도 부자였다', base + 150);
 
-    // 내 베팅 한 줄 (예: 올인 1,000P 베팅 · YES → 결과 NO)
-    font(ctx, 30, 700, 'ko', -0.01); ctx.fillStyle = GRAY;
-    ctx.fillText(betLine(d) + ' · ' + d.side + ' \u2192 결과 ' + d.result, PX, sy + (lines.length - 1) * lh + 66);
+      // 서브 카피: 시그널 레드 (이모지 없음)
+      var fs = 44;
+      font(c, fs, 700, 'ko', -0.02);
+      while (fs > 30 && wrap(c, sub, W - PX * 2, 9).length > 2) { fs -= 2; font(c, fs, 700, 'ko', -0.02); }
+      var lines = wrap(c, sub, W - PX * 2, 2), lh = Math.round(fs * 1.35), sy = y + 50 + fs;
+      c.fillStyle = RED; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+      lines.forEach(function (ln, i) { c.fillText(ln, PX, sy + i * lh); });
 
-    issueInfo(ctx, d.question, GRAY);
+      // 내 베팅 한 줄 (예: 올인 1,000P 베팅 · YES → 결과 NO)
+      var by = sy + (lines.length - 1) * lh + 66;
+      font(c, 30, 700, 'ko', -0.01); c.fillStyle = GRAY;
+      c.fillText(betLine(d) + ' · ' + d.side + ' \u2192 결과 ' + d.result, PX, by);
+      return by + 8; // 히어로 아래 끝(하강부 포함)
+    });
+
     footer(ctx, GRAY, 'rgba(255,255,255,.2)');
   }
 
