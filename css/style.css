@@ -192,6 +192,13 @@ b,strong{font-weight:700}
 .issue.taken .issue-top .cat{color:var(--ink4)}
 .issue.taken .q-title{color:#52525B;font-weight:700}
 .issue.taken .bar-lbl{margin-top:6px;font-size:11px}
+/* 홈 카드: 공식 예상 슬림 1줄 메타 (공식 예상 데이터가 있는 이슈만) */
+.off-meta{display:flex;align-items:center;gap:5px;margin-top:8px;font-size:11.5px;line-height:1.3;color:var(--ink3);white-space:nowrap;overflow:hidden}
+.off-meta .ol{font-weight:700;color:var(--ink2,#3f3f46)}
+.off-meta i{font-style:normal;color:var(--ink4,#a1a1aa)}
+.off-meta .on{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.off-meta b{font-weight:700;color:var(--ink,#111)}
+.issue.taken .off-meta{margin-top:4px}
 .sum{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:11px;border-top:1px solid #E6E7EA;font-size:12.5px;color:#52525B;font-weight:600}
 .sum b{font-weight:700}
 .sum .pk-YES{color:var(--yes-t)}.sum .pk-NO{color:var(--no-t)}
@@ -218,6 +225,44 @@ b,strong{font-weight:700}
 .cmp{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:12px;font-size:12.5px;font-weight:600;background:#F4F4F6;color:var(--ink2);border-radius:10px;padding:9px 12px}
 .cmp b{color:var(--ink)}
 .cmp .u{color:var(--yes-t)}
+/* v2.7 상세: 질문 외고박스 없음(화이트 캔버스 위 직접) → 단일 통합 현황 카드 → 정산 기준 1줄 → 박스 없는 한 줄 근거 */
+.frame.detail-mode{background:#fff}
+.d-top{padding:2px 2px 0}
+.d-top .d-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;line-height:1.4;color:#6B7280;letter-spacing:0}
+.d-top .d-meta .cat{color:#111;font-weight:700}
+.d-top .d-meta .dot{color:#C4C8CF}
+.d-top .d-head{display:flex;align-items:flex-start;gap:12px;margin:14px 0 16px}
+.d-top .d-head .d-q{flex:1;min-width:0;margin:0;font-size:21px;line-height:1.35;font-weight:700;letter-spacing:-.025em;color:#0F172A}
+.d-top .d-head .lg{margin-top:2px}
+/* 단일 통합 현황 카드: 1px 뉴트럴 테두리, 그림자 없음 */
+.status-card{padding:16px 16px 6px;border-radius:18px;border:1px solid #E5E7EB;box-shadow:none;background:#fff}
+.sc-top{font-size:13px;font-weight:500;color:#6B7280;letter-spacing:0}
+.sc-top b{color:#374151;font-weight:700}
+.sc-nums{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-size:32px;font-weight:800;line-height:1.1;letter-spacing:-.02em}
+.sc-y{color:#00B365}.sc-n{color:#EF3B36}
+.sc-nums .bump{display:inline-block}
+.sc-barwrap{position:relative;margin-top:14px}
+.sc-bar{display:grid;gap:2px;height:14px;border-radius:999px;overflow:hidden;background:#fff}
+.sc-bar i{display:block;height:100%;transition:all .5s cubic-bezier(.2,.8,.2,1)}
+.sc-bar .y{background:#00B365;border-radius:999px 0 0 999px}
+.sc-bar .n{background:#EF3B36;border-radius:0 999px 999px 0}
+/* 공식 예상 마커 핀: 공식 예상이 있는 이슈에만 렌더. 2px 다크 슬레이트 라인 + 상단 도트 */
+.sc-pin{position:absolute;top:-6px;bottom:-6px;width:2px;margin-left:-1px;background:#1E293B;border-radius:1px;z-index:2;pointer-events:none}
+.sc-pin::before{content:"";position:absolute;top:-3px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#1E293B;box-shadow:0 0 0 1.5px #fff}
+/* 하단 비교 인사이트: 1px #F0F1F3 구분선 + 정돈된 리스트 행 (데이터 있는 행만) */
+.sc-rows{margin-top:14px;border-top:1px solid #F0F1F3}
+.sc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 0;font-size:13.5px;letter-spacing:0}
+.sc-row+.sc-row{border-top:1px solid #F0F1F3}
+.sc-l{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600;color:#374151}
+.sc-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-l svg{flex:none;color:#6366F1}
+.sc-pin-ic{flex:none;position:relative;width:2px;height:14px;margin:0 7px 0 6px;border-radius:1px;background:#1E293B}
+.sc-pin-ic::before{content:"";position:absolute;top:-3px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#1E293B}
+.sc-r{display:flex;align-items:center;gap:8px;flex:none}
+.sc-v{font-size:14.5px;font-weight:700;color:#111}
+.sc-tag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:#F1F3F5;color:#4B5563;font-size:11.5px;font-weight:600;white-space:nowrap}
+.sc-hint{font-size:12px;font-weight:600;color:#4F46E5;white-space:nowrap}
+.view.detail .d-note{margin:12px 2px 0;font-size:12px;color:#6B7280}
 .stats{display:flex;gap:18px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line2);font-size:12px;color:var(--ink3)}
 .stats b{color:var(--ink2)}
 .bump{animation:bump .6s ease}
@@ -242,6 +287,9 @@ b,strong{font-weight:700}
 
 /* 코멘트 */
 .cm-wrap{padding-bottom:140px}
+/* 한 줄 근거: 외곩 박스 없이 화이트 캔버스 위에 직접, 댓글 사이만 1px 구분선 */
+.cm-title{margin:26px 2px 4px}
+.cm-body{padding:0 2px}
 .cm-form{display:flex;gap:8px;margin:12px 0 4px}
 .cm-form input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:14px;background:#FCFCFC;outline:none}
 .cm-form input:focus{border-color:var(--ink)}
@@ -257,8 +305,8 @@ b,strong{font-weight:700}
 
 /* 하단 고정 투표 바 */
 .votebar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,430px);z-index:40;background:rgba(255,255,255,.98);border-top:1px solid #E5E7EB;padding:10px 16px calc(14px + var(--safe-b));box-shadow:0 -6px 20px rgba(16,24,40,.08)}
-.vote-hint{text-align:center;font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:9px}
-.vote-hint b{color:var(--hot)}
+.vote-hint{text-align:center;font-size:12px;font-weight:500;color:var(--ink3);margin-bottom:9px}
+.vote-hint b{color:var(--ink);font-weight:700}
 .vote-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .vbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:62px;border-radius:14px;border:1px solid transparent;transition:transform .1s,background .1s}
 .vbtn:active{transform:scale(.97)}
@@ -421,12 +469,12 @@ b,strong{font-weight:700}
 .cardwrap .row{display:flex;gap:10px;width:min(100%,calc((100vh - 170px) * 9 / 16))}
 .cardwrap .row .btn{flex:1}
 /* 옵션 B 플랫 포스터: 그림자·글로우 없음. 적중=그린 / 똥촉=시그널 레드 저장 버튼 */
-.cardwrap .row .btn.yes{background:#00A870;color:#fff}
-.btn.red{background:#E53935;color:#fff;font-weight:700}
-.btn.red:hover{background:#D32F2F}
+.cardwrap .row .btn.yes{background:#00B365;color:#fff}
+.btn.red{background:#EF3B36;color:#fff;font-weight:700}
+.btn.red:hover{background:#D9322D}
 /* 9:16 공유 카드의 초대형 결과 숫자(적중/손실 포인트) 전용 — Anton 은 극굵기 단일 폰트라 400 고정, 가짜 볼드 합성 금지.
    카드 본문은 Canvas(js/card.js)에서 같은 규칙으로 그리며, 홈·상세·랭킹의 일반 숫자(.font-num = Inter Tight)는 영향 없음 */
-.cardwrap .card-big-num{font-family:'Anton','Inter Tight',sans-serif;font-weight:400;font-synthesis:none;line-height:.95;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.cardwrap .card-big-num{font-family:'Anton','Inter',sans-serif;font-weight:400;font-synthesis:none;line-height:.95;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 
 /* 휘발유 등 벡터 아이콘 로고 (외부 파비콘 대체): 연한 틴트 박스 + Lucide */
 .lg.ico{padding:0;color:#D9730D}
@@ -466,7 +514,7 @@ b,strong{font-weight:700}
 .btn.flop{background:var(--vio-t);color:#fff;padding:10px 14px;font-size:13px;white-space:nowrap}
 .vote-done .btn.flop{flex:none}
 
-/* ===== v2.0 리텐션 시스템: 지갑 바 · 출석 · 구제금 · 베팅 바텀시트 · 뱃지 · 랭킹 필터 ===== */
+/* ===== v2.0 리텐션 시스템: 지갑 바 · 출석 · 구제금 · 참여 바텀시트 · 뱃지 · 랭킹 필터 ===== */
 /* 홈 상단 요약 바 (1줄 컴팩트) */
 .statusbar.wallet{justify-content:flex-start;gap:8px;height:46px;padding:0 6px 0 12px}
 .statusbar.wallet .sep{flex:none}
@@ -496,6 +544,8 @@ button.cv-btn{width:100%;text-align:left;font-family:inherit}
 .pos-badge{display:inline-flex;align-items:center;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:5px;white-space:nowrap;letter-spacing:0;line-height:1.55}
 .pos-badge.YES{background:var(--yes-bg);color:var(--yes-t)}
 .pos-badge.NO{background:var(--no-bg);color:var(--no-t)}
+/* 상세 화면 댓글의 칭호 뱃지: YES(그린)/NO(레드) 시맨틱 컬러가 돋보이도록 뉴트럴 그레이 통일 (다른 화면의 뱃지 색은 그대로) */
+.cm-meta .ti-badge{background:#F1F3F5;color:#4B5563;border-color:transparent}
 .cm-as{font-size:11.5px;color:var(--ink3);margin:2px 2px 6px;letter-spacing:0}
 .cm-as .pos-badge{margin:0 2px}
 .num.pos{color:var(--yes-t)}.num.neg{color:var(--no-t)}
@@ -517,7 +567,7 @@ button.cv-btn{width:100%;text-align:left;font-family:inherit}
 .at-done{background:#F1F1F3;color:var(--ink3);cursor:default}
 .at-note{font-size:11px;color:var(--ink3);text-align:center;margin-top:10px;line-height:1.5;letter-spacing:0}
 
-/* 베팅 금액 선택 바텀시트 */
+/* 참여 포인트 선택 바텀시트 */
 .sheet.bet{max-height:94vh}
 .sheet.bet .grab{flex:none;width:38px;height:4px;border-radius:2px;background:#D4D4D8;margin:9px auto 0}
 #bet-body{overflow-y:auto;padding:8px 18px calc(18px + var(--safe-b))}
@@ -610,7 +660,7 @@ button.cv-btn{width:100%;text-align:left;font-family:inherit}
 .rbn-x{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--ink3)}
 .rbn-x:active{background:#F1F1F3}
 
-/* 이슈 상세 하단: 정산 완료 + 내 베팅 기록 → 인증 카드 직통 공유 CTA */
+/* 이슈 상세 하단: 정산 완료 + 내 참여 기록 → 인증 카드 직통 공유 CTA */
 .share-cta{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border-radius:14px;color:#fff;font-weight:700;font-size:16px;letter-spacing:-.01em;transition:transform .1s,background .1s}
 .share-cta:active{transform:scale(.98)}
 .share-cta.win{background:#00A870}.share-cta.win:hover{background:#009462}
@@ -653,8 +703,9 @@ article.pred.pc{cursor:pointer}
 /* 이동할 카드가 있을 때만 표시(hidden) — 흐린 비활성 상태 없음.
    v2.3.4: 수직 정중앙(top:50%) + 32px 원형, 카드 좌·우 테두리 경계에 12px 걸쳐(left/right:-12px) 카드 안쪽 텍스트와 겹치지 않음.
    모달 래퍼(.cardwrap 좌우 패딩 16px) 안에서 잘리지 않도록 overflow 허용 */
-.rs-arr{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.25);transition:background .12s}
-.rs-arr.l{left:-12px}.rs-arr.r{right:-12px}
+.cardwrap.has-nav{padding-left:20px;padding-right:20px}
+.rs-arr{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.25);transition:background .12s}
+.rs-arr.l{left:-17px}.rs-arr.r{right:-17px}
 .cardwrap,.cardstage,.modal.center{overflow:visible}
 .rs-arr[hidden]{display:none}
 .rs-arr:active{background:rgba(0,0,0,.65)}

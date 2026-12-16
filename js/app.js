@@ -7,7 +7,7 @@
   var viewEl = $('#view'), tabbar = $('#tabbar'), modalRoot = $('#modal-root'), toasts = $('#toasts');
   var timers = [];
   var homeCat = '전체', meTab = 'progress', onlyNew = false, rankTab = 'god', rankCat = '전체';
-  var betCtx = null; // 열려 있는 베팅 바텀시트 상태 {id, side, key}
+  var betCtx = null; // 열려 있는 참여 바텀시트 상태 {id, side, key}
   var cardCtx = null; // 열려 있는 인증 카드 상태 {id, queue(미확인 결과 id 스냅샷), idx} — 열고 닫을 때 '확인함' 처리
   var cardBusy = false; // 카드 전환 애니메이션(약 200ms) 중에는 추가 전환 입력 무시
   var freshIds = [];     // 방금 일괄 읽음 처리된 정산 결과 id — '내 촉'에 머무는 동안만 NEW 배지 표시(메모리 임시 상태, 저장 안 함, 다른 화면으로 가면 비움)
@@ -46,6 +46,10 @@
   ICONS.refresh = '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>';
   ICONS.fuel = '<line x1="3" x2="15" y1="22" y2="22"/><line x1="4" x2="14" y1="9" y2="9"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/>';
   ICONS.share = '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>';
+  ICONS.trendUp = '<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>';
+  ICONS.trendDown = '<path d="M22 17 13.5 8.5 8.5 13.5 2 7"/><path d="M16 17h6v-6"/>';
+  ICONS.globe = '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>';
+  ICONS.clock = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
   ICONS.chevR = '<path d="m9 18 6-6-6-6"/>';
   ICONS.chevL = '<path d="m15 18-6-6 6-6"/>';
   ICONS.close = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
@@ -59,12 +63,15 @@
   var pendingAnim = null; // {id, from}
 
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function offShort(label) { return String(label); } // 공식 예상 이름은 이미 짧아서 그대로 사용 (예: '해외 배당 이김')
+  // 공식 예상 이름 표시용: 기존 저장 데이터에 남아 있는 옛 명칭('해외 배당')은 표시 단계에서만 '글로벌 예측'으로 바꿔 보여준다 (저장값은 건드리지 않음)
+function offShort(label) { return label == null ? '' : String(label).replace(/해외\s*배당/g, '글로벌 예측'); }
+  // 공식 예상(글로벌 예측 등) 데이터가 있는 이슈인지 — 없으면 비교 카드·대결 메타를 아예 그리지 않는다
+  function hasOfficial(it) { return !!it.officialLabel && typeof it.officialProb === 'number'; }
   function clearTimers() { timers.forEach(clearInterval); timers = []; }
   var N = Store.fmtNum;
   function sg(n) { return (n > 0 ? '+' : (n < 0 ? '−' : '')) + N(Math.abs(n)) + 'P'; } // 부호 포인트 (+576P / −300P)
-  function betLabel(v) { return (v.allin ? '올인 ' : '') + N(v.amount) + 'P'; }          // 올인 1,000P / 300P
-  function posText(c) { return c.side + ' · ' + (c.allin ? '올인' : N(c.amount) + 'P'); }  // YES · 500P / NO · 올인
+  function betLabel(v) { return (v.allin ? '전액 참여 ' : '') + N(v.amount) + 'P'; }          // 전액 참여 1,000P / 300P
+  function posText(c) { return c.side + ' · ' + (c.allin ? '전액 참여' : N(c.amount) + 'P'); }  // YES · 500P / NO · 전액 참여
 
   /* ---------- 토스트 ---------- */
   function toast(title, sub, kind, ms, onClick) {
@@ -90,7 +97,7 @@
       (hasImg ? '<img src="' + esc(it.logoUrl) + '" alt="" width="' + (size - 14) + '" height="' + (size - 14) + '" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fb\')">' : '') +
       '<span class="lg-fb len' + Math.min(txt.length, 4) + '" style="background:' + esc(bg) + '">' + esc(txt) + '</span></span>';
   }
-  // 홈 카드 YES/NO 버튼: 디자인은 그대로, 누르면 상세 이동 대신 베팅 바텀시트가 열린다
+  // 홈 카드 YES/NO 버튼: 디자인은 그대로, 누르면 상세 이동 대신 참여 바텀시트가 열린다
   function cvBtn(it, side) {
     var pr = Store.sideProb(it, side), pt = Store.pointsFor(it, side);
     return '<button type="button" class="cv-btn ' + side.toLowerCase() + '" data-action="bet" data-id="' + it.id + '" data-side="' + side + '" aria-label="' + side + ' ' + pr + '%, 100포인트를 걸고 적중하면 ' + pt + '포인트 수령. 금액 선택 열기">' +
@@ -104,17 +111,20 @@
     var urgent = !settled && it.closesAt - Date.now() < 6 * 3600e3;
     var dl = deltaInfo(it);
     // 1) 상단 1줄 메타
-    var top = '<div class="issue-top"><span class="l"><span class="cat">' + it.category + '</span> · ' + esc(it.officialLabel) + ' ' + it.officialProb + '%</span>' +
+    var top = '<div class="issue-top"><span class="l"><span class="cat">' + it.category + '</span>' + (hasOfficial(it) ? ' · ' + esc(offShort(it.officialLabel)) + ' ' + it.officialProb + '%' : '') + '</span>' +
       '<span class="r">참여 ' + N(Store.participants(it)) + '명 · <span class="' + (urgent ? 'urgent' : '') + '">' + remain + '</span></span></div>';
     var href = '#/issue/' + it.id;
     var qMain = '<h3 class="q-title">' + esc(it.question) + '</h3>';
+    // 공식 예상 데이터가 있는 이슈에만: 참여 비율 바 근처 슬림 1줄 메타 (예: 공식 예상 · 글로벌 예측 YES 52%)
+    var hasOff = hasOfficial(it);
+    var offMeta = hasOff ? '<div class="off-meta"><span class="ol">공식 예상</span><i aria-hidden="true">·</i><span class="on">' + esc(offShort(it.officialLabel)) + ' <b class="font-num">YES ' + it.officialProb + '%</b></span></div>' : '';
 
     // 미참여 + 진행 중: 선명한 액션 카드 (큰 확률 숫자/진행 바 없음)
     // 시맨틱 분리: 상세 이동 링크(메타·로고·질문)와 YES/NO 버튼을 형제 요소로 둔다.
     if (!v && !settled) {
       var delta = '<span class="q-delta font-num ' + dl.cls + '" aria-label="' + dl.aria + '"><span class="u">24h</span> ' + dl.txt + '</span>';
       return '<article class="card issue fresh"><a class="i-link" href="' + href + '">' + top +
-        '<div class="q-row">' + logoHtml(it, 40) + '<div class="q-main">' + qMain + delta + '</div></div></a>' +
+        '<div class="q-row">' + logoHtml(it, 40) + '<div class="q-main">' + qMain + delta + '</div></div>' + offMeta + '</a>' +
         '<div class="cv-btns">' + cvBtn(it, 'YES') + cvBtn(it, 'NO') + '</div></article>';
     }
 
@@ -132,7 +142,7 @@
     return '<a class="card issue taken" href="' + href + '">' + top +
       '<div class="q-row">' + logoHtml(it, 40) + '<div class="q-main">' + qMain + '</div></div>' +
       '<div class="bar2" role="img" aria-label="YES ' + p + '%, NO ' + (100 - p) + '%" style="grid-template-columns:' + p + 'fr ' + (100 - p) + 'fr"><i class="y"></i><i class="n"></i></div>' +
-      '<div class="bar-lbl"><span class="y">YES ' + p + '%</span><span class="n">NO ' + (100 - p) + '%</span></div>' +
+      '<div class="bar-lbl"><span class="y">YES ' + p + '%</span><span class="n">NO ' + (100 - p) + '%</span></div>' + offMeta +
       '<div class="sum"><span>' + left + '</span><span class="sum-r font-num">' + right + '</span></div></a>';
   }
 
@@ -182,7 +192,7 @@
     viewEl.innerHTML = walletBar() + resultBanner() + reliefBanner() +
       '<div class="filters"><div class="chips" id="chips" role="group" aria-label="카테고리 필터">' + chips + '</div>' +
       '<button type="button" class="tgl' + (onlyNew ? ' on' : '') + '" role="switch" aria-checked="' + onlyNew + '" data-action="onlynew"><span class="tgl-pill"><i></i>미참여만</span></button></div>' +
-      (open.length ? open.map(issueCard).join('') : '<div class="empty"><b>' + (onlyNew ? '아직 참여하지 않은 이슈가 없어요' : '진행 중인 이슈가 없어요') + '</b>' + (onlyNew ? '모든 이슈에 예측을 완료했어요 👏' : '어드민에서 새 이슈를 추가해 보세요.') + '</div>') +
+      (open.length ? open.map(issueCard).join('') : '<div class="empty"><b>' + (onlyNew ? '아직 참여하지 않은 이슈가 없어요' : '진행 중인 이슈가 없어요') + '</b>' + (onlyNew ? '모든 이슈에 예측을 완료했어요' : '어드민에서 새 이슈를 추가해 보세요.') + '</div>') +
       (done.length ? '<div class="sec-title">정산 완료<small>' + done.length + '건</small></div>' + done.map(issueCard).join('') : '');
     // 활성 카테고리가 가로 스크롤 영역 안에서 보이도록 좌우 스크롤만 조정 (페이지 세로 스크롤은 건드리지 않음)
     var cEl = $('#chips'), on = cEl && cEl.querySelector('.chip.on');
@@ -190,31 +200,72 @@
   }
 
   /* ---------- 상세 ---------- */
-  // 인간 지표(똥촉) 시그널: 이슈별 'TOP 10 픽' 비중 (재미용 가상 데이터)
-  function hmBar(it) {
+  // 한국어 조사 자동 선택: 마지막 글자의 받침 유무로 고른다 (예: josa('글로벌 예측','과','와') → '과', josa('월가 컨센서스','과','와') → '와')
+  // 한글은 받침 유무, 숫자는 읽는 소리(영·일·삼·육·칠·팔 = 받침 있음), 영문은 l·m·n·r 로 끝나면 받침 있음으로 본다
+  function hasBatchim(word) {
+    var s = String(word).replace(/[\s.,!?)\]'"]+$/, ''), ch = s.charAt(s.length - 1), c = ch.charCodeAt(0);
+    if (!ch) return false;
+    if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 !== 0;
+    if (/[0-9]/.test(ch)) return '013678'.indexOf(ch) >= 0;
+    if (/[A-Za-z]/.test(ch)) return 'lmnrLMNR'.indexOf(ch) >= 0;
+    return false;
+  }
+  function josa(word, withBatchim, without) { return hasBatchim(word) ? withBatchim : without; }
+  // 인간 지표(똥촉) 시그널 행: 이슈별 'TOP 10 픽' 비중 (재미용 가상 데이터). 데이터가 있을 때만 그린다
+  function hmRow(it) {
     if (!it.hm) return '';
-    return '<div class="hm-bar">' + ic('zap', 15) + '<span>인간 지표 TOP 10 픽: <b>' + it.hm.side + ' ' + it.hm.pct + '%</b> · 반대로 가면 꿀?</span></div>';
+    return '<div class="sc-row hm"><span class="sc-l">' + ic('zap', 15) + '<span>인간 지표 TOP 10</span></span>' +
+      '<span class="sc-r"><b class="sc-v font-num">' + it.hm.side + ' ' + it.hm.pct + '%</b><span class="sc-hint">반대로 가면 꿀?</span></span></div>';
   }
   function deltaInfo(it) {
     var s = it.series, d = s[s.length - 1].p - s[0].p;
     return { v: d, txt: (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(1) + '%p', cls: d >= 0 ? 'up' : 'down',
       aria: '최근 24시간 ' + Math.abs(d).toFixed(1) + '퍼센트포인트 ' + (d >= 0 ? '상승' : '하락') };
   }
-  // 댓글: 닉네임 옆에 ① 이 이슈의 베팅 포지션·금액 뱃지 ② 이 카테고리의 네임드 뱃지
+  // 마감 시각 짧은 표기: '12.19(토) 21:30'
+  function fmtDeadline(t) {
+    var d = new Date(t), w = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+    return (d.getMonth() + 1) + '.' + d.getDate() + '(' + w + ') ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  // 단일 통합 현황 카드: ① YES/NO 비율(항상) + ② 공식 예상 마커 핀(공식 예상이 있을 때만)
+  //  + ③ 하단 비교 행(공식 예상 행 / 인간 지표 행 — 데이터가 있는 것만, 둘 다 없으면 구분선과 영역 자체를 그리지 않음)
+  function statusCard(it, anim) {
+    var p = Store.probInt(it), n = 100 - p, hasOff = hasOfficial(it), bc = anim ? ' bump' : '';
+    var o = hasOff ? Math.round(it.officialProb) : 0, name = hasOff ? offShort(it.officialLabel) : '';
+    var pin = hasOff ? '<i class="sc-pin" style="left:' + o + '%" title="' + esc(name) + ' YES ' + o + '%" aria-hidden="true"></i>' : '';
+    var rows = '';
+    if (hasOff) {
+      var diff = p - o, ad = Math.abs(diff);
+      var tag = ad === 0 ? '유저 촉과 일치' : '촉 유저 ' + (diff > 0 ? '+' : '−') + ad + '%p ' + (diff > 0 ? '우세' : '열세');
+      var say = ad === 0 ? '같은 비율이에요' : '퍼센트포인트 ' + (diff > 0 ? '높아요' : '낮아요');
+      rows += '<div class="sc-row off" role="group" aria-label="' + esc(name) + ' YES ' + o + '퍼센트. 촉 유저는 ' + esc(name) + josa(name, '과', '와') + ' ' + (ad === 0 ? '' : ad + ' ') + say + '">' +
+        '<span class="sc-l"><i class="sc-pin-ic" aria-hidden="true"></i><span class="sc-nm">' + esc(name) + '</span></span>' +
+        '<span class="sc-r"><b class="sc-v font-num">YES ' + o + '%</b><span class="sc-tag font-num">' + tag + '</span></span></div>';
+    }
+    rows += hmRow(it);
+    return '<section class="card status-card" aria-label="현재 참여 현황">' +
+      '<div class="sc-top">현재 참여 현황 · 총 <b class="font-num">' + N(Store.participants(it)) + '명</b> 참여</div>' +
+      '<div class="sc-nums font-num" role="group" aria-label="YES ' + p + '퍼센트, NO ' + n + '퍼센트">' +
+      '<span class="sc-y' + bc + '" id="d-prob">YES ' + p + '%</span><span class="sc-n' + bc + '">NO ' + n + '%</span></div>' +
+      '<div class="sc-barwrap">' + pin + '<div class="sc-bar" role="img" aria-label="YES ' + p + '%, NO ' + n + '%" style="grid-template-columns:' + p + 'fr ' + n + 'fr"><i class="y"></i><i class="n"></i></div></div>' +
+      (rows ? '<div class="sc-rows">' + rows + '</div>' : '') + '</section>';
+  }
+  // 댓글: 닉네임 옆에 ① 이 이슈의 참여 포지션·금액 뱃지 ② 이 카테고리의 네임드 뱃지
   function commentsHtml(it) {
     var v = Store.myVote(it.id), find = Store.titleFinder();
     var form = v
       ? '<form class="cm-form" data-form="comment" data-id="' + it.id + '"><input name="text" maxlength="60" placeholder="한 줄 근거를 남겨보세요 (60자)" autocomplete="off" aria-label="한 줄 근거"><button type="submit">등록</button></form>' +
-        '<div class="cm-as">내 포지션 <span class="pos-badge ' + v.side + '">' + esc(posText(v)) + '</span> 이(가) 댓글에 함께 표시돼요</div>'
-      : '<div class="cm-lock">🔒 예측을 완료하면 한 줄 근거를 남길 수 있어요</div>';
+        '<div class="cm-as">내 포지션 <span class="pos-badge ' + v.side + '">' + esc(posText(v)) + '</span>' + josa(posText(v), '이', '가') + ' 댓글에 함께 표시돼요</div>'
+      : '<div class="cm-lock">예측을 완료하면 한 줄 근거를 남길 수 있어요</div>';
     var items = it.comments.map(function (c) {
       var pos = '<span class="pos-badge ' + c.side + '">' + esc(posText(c)) + '</span>';
       return '<li class="cm-item"><div class="cm-meta"><b>' + esc(c.nick) + '</b>' + (c.me ? '<span class="cm-me">나</span>' : '') + pos + titleBadge(find(c.nick, it.category)) + '<span class="t">' + Store.fmtAgo(c.t) + '</span></div><div class="cm-txt">' + esc(c.text) + '</div></li>';
     }).join('');
-    return '<div class="sec-title" style="margin-top:22px">한 줄 근거<small>' + it.comments.length + '개</small></div>' +
-      '<div class="card" style="padding:6px 18px 12px">' + form + (items ? '<ul>' + items + '</ul>' : '<div class="empty">아직 근거가 없어요</div>') + '</div>';
+    // 외곽 박스 없이 화이트 캔버스 위에 직접 배치 (댓글 사이만 1px 구분선)
+    return '<div class="sec-title cm-title">한 줄 근거<small>' + it.comments.length + '개</small></div>' +
+      '<div class="cm-body">' + form + (items ? '<ul>' + items + '</ul>' : '<div class="empty">아직 근거가 없어요</div>') + '</div>';
   }
-  // 정산 완료 이슈 + 내 베팅 기록: YES/NO 버튼 자리에 9:16 인증 카드 직통 공유 CTA
+  // 정산 완료 이슈 + 내 참여 기록: YES/NO 버튼 자리에 9:16 인증 카드 직통 공유 CTA
   function resultCtaHtml(it, v) {
     var win = !!v.correct;
     return '<div class="votebar"><div class="vote-hint font-num">정산 완료 · ' + it.result + ' 확정 · 내 촉 ' + v.side + ' ' + betLabel(v) + ' · ' + (win ? '적중 ' + sg(v.net) : '예측 실패 ' + sg(-v.amount)) + '</div>' +
@@ -222,16 +273,16 @@
   }
   function voteBarHtml(it) {
     var v = Store.myVote(it.id), m = Store.me(), w = Store.wallet();
-    if (it.status === 'settled' && v) return resultCtaHtml(it, v); // 정산 완료 + 내 베팅 기록 → 인증 카드 직통 공유 CTA
+    if (it.status === 'settled' && v) return resultCtaHtml(it, v); // 정산 완료 + 내 참여 기록 → 인증 카드 직통 공유 CTA
     if (it.status === 'settled') {
       var extra = v ? (v.correct ? '<button class="btn" data-action="card" data-id="' + it.id + '">인증 카드</button>' : '<button class="btn flop" data-action="flop" data-id="' + it.id + '">' + ic('zap', 15) + '인증 카드</button>') : '<div class="vd-r">미참여</div>';
       return '<div class="votebar"><div class="vote-done"><div class="vd-ic ' + it.result + '">' + (it.result === 'YES' ? 'Y' : 'N') + '</div><div class="vd-t"><b>정산 완료 · ' + it.result + ' 확정</b><span class="font-num">' + (v ? '내 촉 ' + v.side + ' ' + betLabel(v) + (v.correct ? ' · 적중 ' + sg(v.net) : ' · 오답 ' + sg(-v.amount)) : '이 이슈에는 참여하지 않았어요') + '</span></div>' + extra + '</div></div>';
     }
     if (v) {
-      return '<div class="votebar"><div class="vote-done"><div class="vd-ic ' + v.side + '">✓</div><div class="vd-t"><b>내 촉 · ' + v.side + ' <span class="font-num">' + betLabel(v) + '</span></b><span class="font-num">당시 ' + v.prob + '% · 적중 시 ' + N(v.payout) + 'P 수령 (' + sg(v.payout - v.amount) + ')</span></div><div class="vd-r">결과 대기<br><span class="streak-o">🔥 ' + (m.streak + 1) + '연승 도전</span></div></div></div>';
+      return '<div class="votebar"><div class="vote-done"><div class="vd-ic ' + v.side + '">✓</div><div class="vd-t"><b>내 촉 · ' + v.side + ' <span class="font-num">' + betLabel(v) + '</span></b><span class="font-num">당시 ' + v.prob + '% · 적중 시 ' + N(v.payout) + 'P 수령 (' + sg(v.payout - v.amount) + ')</span></div><div class="vd-r">결과 대기<br><span class="streak-o">' + ic('streak3', 12) + ' ' + (m.streak + 1) + '연승 도전</span></div></div></div>';
     }
-    if (Store.isClosed(it)) return '<div class="votebar"><div class="vote-done"><div class="vd-ic" style="background:#C4C7CE">⏱</div><div class="vd-t"><b>투표 마감</b><span>정산 결과를 기다리고 있어요</span></div></div></div>';
-    return '<div class="votebar"><div class="vote-hint">가용 <b class="font-num">' + N(w.avail) + 'P</b> · 적중 시 <b>🔥 ' + (m.streak + 1) + '연속 적중</b></div>' +
+    if (Store.isClosed(it)) return '<div class="votebar"><div class="vote-done"><div class="vd-ic" style="background:#C4C7CE">' + ic('clock', 22) + '</div><div class="vd-t"><b>투표 마감</b><span>정산 결과를 기다리고 있어요</span></div></div></div>';
+    return '<div class="votebar"><div class="vote-hint">가용 <b class="font-num">' + N(w.avail) + 'P</b> · 적중 시 <b>' + (m.streak + 1) + '연속 적중</b></div>' +
       '<div class="vote-btns"><button class="vbtn yes" data-action="bet" data-id="' + it.id + '" data-side="YES"><span class="vl">YES <b>' + Store.sideProb(it, 'YES') + '%</b></span><span class="vp">100P → ' + Store.pointsFor(it, 'YES') + 'P</span></button>' +
       '<button class="vbtn no" data-action="bet" data-id="' + it.id + '" data-side="NO"><span class="vl">NO <b>' + Store.sideProb(it, 'NO') + '%</b></span><span class="vp">100P → ' + Store.pointsFor(it, 'NO') + 'P</span></button></div></div>';
   }
@@ -283,30 +334,23 @@
       detailId = null; setDetailBar(false, '');
       viewEl.className = 'view detail'; viewEl.innerHTML = '<div class="empty"><b>이슈를 찾을 수 없어요</b><a class="btn" href="#/home" style="margin-top:12px">홈으로</a></div>'; return;
     }
-    var p = Store.probInt(it), dl = deltaInfo(it), anim = pendingAnim && pendingAnim.id === id ? pendingAnim : null;
+    var anim = pendingAnim && pendingAnim.id === id ? pendingAnim : null;
     pendingAnim = null;
     viewEl.className = 'view detail';
     // 진입한 위치에 따라 돌아갈 곳과 버튼 텍스트가 달라짐 (기억된 맥락이 없는 직접 진입은 홈)
     var fromMe = navCtx && navCtx.from === 'me';
     setDetailBar(fromMe, it.question); // 상단 고정 헤더의 뒤로가기 버튼/중앙 제목 갱신
     viewEl.innerHTML =
-      '<div class="card data-card">' +
-      '<div class="d-meta"><span class="cat">' + it.category + '</span><span>·</span>' +
-      (it.status === 'settled' ? '<span class="done-chip">정산 완료 · ' + it.result + '</span>' : '<span>' + Store.fmtRemain(it.closesAt - Date.now()) + ' · ' + Store.fmtClock(it.closesAt) + ' 마감</span>') + '</div>' +
+      '<div class="d-top">' +
+      // 메타(카테고리 · 남은 시간 · 마감 일시)는 질문 위 한 곳에만 표시. 현황 카드에는 남은 시간을 다시 쓰지 않는다
+      '<div class="d-meta"><span class="cat">' + it.category + '</span>' +
+      (it.status === 'settled' ? '<span class="dot" aria-hidden="true">·</span><span class="done-chip">정산 완료 · ' + it.result + ' 확정</span>'
+        : '<span class="dot" aria-hidden="true">·</span><span>' + Store.fmtRemain(it.closesAt - Date.now()) + '</span><span class="dot" aria-hidden="true">·</span><span class="font-num">' + fmtDeadline(it.closesAt) + ' 마감</span>') + '</div>' +
       '<div class="d-head">' + logoHtml(it, 44) + '<h1 class="d-q">' + esc(it.question) + '</h1></div>' +
-      '<div class="d-prob"><div><div class="prob-lbl">현재 YES 확률</div><div class="num prob-big' + (anim ? ' bump' : '') + '" id="d-prob">' + p + '<small>%</small></div></div>' +
-      '<div class="delta font-num ' + dl.cls + '" aria-label="' + dl.aria + '">' + dl.txt + '<br><span class="muted" style="font-weight:500;font-size:11px">최근 24시간</span></div></div>' +
-      '<div class="cmp"><span>' + esc(it.officialLabel) + ' <b>' + it.officialProb + '%</b></span><span class="muted">vs</span><span>유저 예측 <b>' + p + '%</b></span></div>' + hmBar(it) +
-      '<div class="chart-box" id="chart"></div>' +
-      '<div class="legend"><span><i></i>유저 YES 확률</span><span><i class="o"></i>' + esc(it.officialLabel) + '</span></div>' +
-      '<div class="stats"><span>참여 <b class="font-num">' + N(Store.participants(it)) + '명</b></span><span>YES <b class="font-num">' + N(it.yes) + '</b></span><span>NO <b class="font-num">' + N(it.no) + '</b></span></div>' +
+      '</div>' + statusCard(it, anim) +
       '<p class="d-note">정산 기준 · ' + esc(it.criteria) + '</p>' +
-      '</div>' +
       '<div id="comments" class="cm-wrap">' + commentsHtml(it) + '</div>' +
       '<div id="votebar-slot">' + voteBarHtml(it) + '</div>';
-    var first = it.series[0].p, last = it.series[it.series.length - 1].p;
-    var chartLabel = '최근 24시간 YES 확률 변동 그래프. ' + Math.round(first) + '%에서 현재 ' + Math.round(last) + '%로 ' + (last >= first ? '상승' : '하락') + '했고, ' + it.officialLabel + '은 ' + it.officialProb + '%입니다.';
-    Chart2.render($('#chart'), it.series, { official: it.officialProb, officialLabel: offShort(it.officialLabel), animateFrom: anim ? anim.from : null, ariaLabel: chartLabel });
   }
 
   /* ---------- 랭킹 ---------- */
@@ -336,7 +380,7 @@
   }
   // 상단 강조: 분야별 1위 '제왕' / '공식 인간지표'
   function champHtml() {
-    var god = rankTab === 'god', line = god ? 'god' : 'human', names = god ? Store.GOD_TITLE : Store.HUMAN_TITLE, mark = god ? '🏆' : '🔮';
+    var god = rankTab === 'god', line = god ? 'god' : 'human', names = god ? Store.GOD_TITLE : Store.HUMAN_TITLE, mark = god ? ic('streak5', 12) : ic('refresh', 12);
     function sub(h) {
       if (!h) return '';
       return god ? '순수익 ' + sg(h.net) + ' · 적중률 ' + Math.round(h.hit / h.n * 100) + '%' : '반대 적중률 ' + h.rev + '% · ' + h.n + '회 중 ' + (h.n - h.hit) + '회 빗나감';
@@ -385,9 +429,9 @@
       '<div class="sec-title">주간 랭킹<small>' + cnt + '명</small></div>' + rankSeg() + rankChips() + champHtml() +
       (god ? '<ul class="rk-list" id="rk-panel" role="tabpanel">' + godRows() + '</ul>' +
         '<p class="fl-foot">분야 타이틀은 해당 분야 ' + Store.TITLE_MIN + '회 이상 정산 + 순수익 TOP 3에게 주어져요.</p>'
-        : '<div id="rk-panel" role="tabpanel"><div class="fl-note">' + ic('zap', 15) + '<span>적중률이 낮을수록 빛나는 명예의 전당 · 이분들 반대로 가면 꿀</span></div>' + flopRows() + '<p class="fl-foot">재미용 가상 데이터예요. 실제 투자·베팅 조언이 아니에요.</p></div>') +
+        : '<div id="rk-panel" role="tabpanel"><div class="fl-note">' + ic('zap', 15) + '<span>적중률이 낮을수록 빛나는 명예의 전당 · 이분들 반대로 가면 꿀</span></div>' + flopRows() + '<p class="fl-foot">재미용 가상 데이터예요. 실제 투자·금융 조언이 아니에요.</p></div>') +
       (!god ? '' : '<div class="myrankbar"><div class="mr-rank num">' + ri.rank + '<small>위</small></div>' +
-      '<div class="mr-mid"><b>내 ' + (rankCat === '전체' ? '' : rankCat + ' ') + '순수익 ' + sg(ri.net) + '</b><br>' + (ri.n === 0 ? '아직 정산 기록이 없어요' : (ri.rank === 1 ? '현재 1위! 선두를 지켜요 👑' : esc(ri.aboveNick) + ' 님이 바로 위')) + '</div>' +
+      '<div class="mr-mid"><b>내 ' + (rankCat === '전체' ? '' : rankCat + ' ') + '순수익 ' + sg(ri.net) + '</b><br>' + (ri.n === 0 ? '아직 정산 기록이 없어요' : (ri.rank === 1 ? '현재 1위! 선두를 지켜요' : esc(ri.aboveNick) + ' 님이 바로 위')) + '</div>' +
       '<div class="mr-gap">' + (ri.rank === 1 ? '<b>1위</b>' : '앞지르기까지<b>+' + N(ri.gap) + 'P</b>') + '</div></div>');
     var cd = $('#cd');
     timers.push(setInterval(function () { if (cd.isConnected) cd.innerHTML = cdHtml(end - Date.now()); }, 1000));
@@ -404,7 +448,7 @@
     return '<article class="card pred pc' + (win ? '' : ' flop') + '" data-action="' + act + '" data-id="' + it.id + '">' +
       '<div class="pred-top"><span><span class="badge c-' + it.category + '">' + it.category + '</span>' + (unseen ? '<i class="alert-dot new-dot" role="img" aria-label="확인하지 않은 결과"></i>' : (freshIds.indexOf(it.id) >= 0 ? '<span class="new-tag">NEW</span>' : '')) + '</span><span>' + Store.fmtAgo(v.t) + ' 예측</span></div>' +
       '<div class="pred-q">' + esc(it.question) + '</div>' +
-      '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '올인 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
+      '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '전액 참여 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
       '<div class="pc-foot"><span class="share-hint' + (win ? '' : ' flop') + '">' + hint + '</span>' +
       '<button type="button" class="pc-share' + (win ? '' : ' flop') + '" data-action="' + act + '" data-id="' + it.id + '" aria-label="' + (win ? '적중' : '똥촉') + ' 인증 카드 열기">' + ic('share', 13) + '인증 카드</button></div></article>';
   }
@@ -417,8 +461,8 @@
     return '<button class="' + cls + '" data-action="' + (settled ? (v.correct ? 'card' : 'flop') : 'goto') + '" data-id="' + it.id + '">' +
       '<div class="pred-top"><span><span class="badge c-' + it.category + '">' + it.category + '</span></span><span>' + Store.fmtAgo(v.t) + ' 예측</span></div>' +
       '<div class="pred-q">' + esc(it.question) + '</div>' +
-      '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '올인 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
-      (settled && v.correct ? '<div class="share-hint">📸 탭하여 적중 인증 카드 만들기' + (v.beatOfficial ? ' · ' + esc(offShort(it.officialLabel)) + ' 이김' : '') + '</div>' : '') +
+      '<div class="pred-bot"><span><span class="mine-chip font-num ' + v.side + '">' + v.side + ' · ' + (v.allin ? '전액 참여 ' : '') + N(v.amount) + 'P</span> <span class="muted">· 당시 ' + v.prob + '%</span> ' + res + '</span>' + pts + '</div>' +
+      (settled && v.correct ? '<div class="share-hint">' + ic('share', 13) + '탭하여 적중 인증 카드 만들기' + (v.beatOfficial ? ' · ' + esc(offShort(it.officialLabel)) + ' 이김' : '') + '</div>' : '') +
       (wrong ? '<div class="share-hint flop">' + ic('zap', 13) + '탭하여 인간 지표(똥촉) 인증 카드 보기 · 반대 적중 ' + Store.reverseRate(v) + '%</div>' : '') + '</button>';
   }
   function renderMe() {
@@ -440,7 +484,7 @@
     });
     ach.forEach(function (a) { if (a.got) earned.push('<span class="ti-badge ach">' + esc(a.name) + '</span>'); });
     var catRows = cats.map(function (c) {
-      var status = c.god ? '🏆 보유' : (c.human ? '🔮 보유' : (c.n < Store.TITLE_MIN ? '타이틀까지 ' + (Store.TITLE_MIN - c.n) + '회' : '순위 도전 중'));
+      var status = c.god ? '타이틀 보유' : (c.human ? '타이틀 보유' : (c.n < Store.TITLE_MIN ? '타이틀까지 ' + (Store.TITLE_MIN - c.n) + '회' : '순위 도전 중'));
       return '<li class="cs-row"><span class="badge c-' + c.cat + '">' + c.cat + '</span><span class="cs-main">정산 ' + c.n + '회 · 적중 ' + c.hit + '/' + c.n + '<small>' + status + '</small></span>' +
         '<b class="num' + (c.net < 0 ? ' neg' : (c.net > 0 ? ' pos' : '')) + '">' + sg(c.net) + '</b></li>';
     }).join('');
@@ -452,22 +496,23 @@
       (unseenN > 0 ? '<button type="button" class="me-hint" data-action="me-hint" aria-label="확인하지 않은 정산 결과 ' + unseenN + '건, 바로 보기"><i class="alert-dot" aria-hidden="true"></i><span class="mh-t">확인하지 않은 정산 결과 <b class="font-num">' + unseenN + '</b>건</span><span class="mh-go">바로 보기' + ic('chevR', 14) + '</span></button>' : '') +
       '<div class="card"><div class="profile"><div class="pf-av">' + esc(m.nick.charAt(0)) + '</div><div><div class="pf-name">' + esc(m.nick) + '</div><div class="pf-sub">촉이 좋은 예측러 · 누적 ' + m.settledCount + '건 정산</div></div></div>' +
       '<div class="as-grid" role="group" aria-label="내 포인트 자산">' +
-      '<div class="as-cell"><small>가용 포인트</small><div class="num">' + N(w.avail) + '<span>P</span></div><em>베팅 가능</em></div>' +
+      '<div class="as-cell"><small>가용 포인트</small><div class="num">' + N(w.avail) + '<span>P</span></div><em>참여 가능</em></div>' +
       '<div class="as-cell"><small>예측 중 포인트</small><div class="num">' + N(w.locked) + '<span>P</span></div><em>미정산 ' + prog.length + '건</em></div>' +
       '<div class="as-cell"><small>예측 순수익</small><div class="num ' + (w.net > 0 ? 'pos' : (w.net < 0 ? 'neg' : '')) + '">' + sg(w.net).replace('P', '') + '<span>P</span></div><em>정산 손익 합계</em></div></div>' +
       '<div class="as-note">총 자산 <b class="font-num">' + N(w.total) + 'P</b> · 출석·구제금 보너스 <b class="font-num">' + N(w.bonus) + 'P</b>는 랭킹에 반영되지 않아요</div>' +
       '<div class="pf-grid">' +
       '<div class="pf-cell yes"><small>전체 적중률</small><div class="num">' + hr + '<span>%</span></div></div>' +
-      '<div class="pf-cell hot"><small>현재 / 최고 연승</small><div class="num">🔥' + m.streak + '<span>/ ' + m.best + '연승</span></div></div></div></div>' +
+      '<div class="pf-cell hot"><small>현재 / 최고 연승</small><div class="num">' + ic('streak3', 16) + m.streak + '<span>/ ' + m.best + '연승</span></div></div></div></div>' +
+      // vs 공식 예상 대결 전적: 프로필 요약 카드 바로 아래(최상단 영역)
+      '<div class="card vs-top" style="margin-top:12px"><div class="vs-head"><h3>vs 공식 예상 대결 전적</h3><span class="muted" style="font-size:11px">글로벌 예측·시장 등</span></div>' +
+      '<div class="vs-score"><span class="num w">' + m.vsWins + '승</span><span class="num l">' + m.vsLosses + '패</span><span class="tag">· ' + verdict + '</span></div>' +
+      '<div class="vs-bar"><i class="w" style="width:' + wpct + '%"></i><i class="l" style="width:' + (100 - wpct) + '%"></i></div>' +
+      '<div class="vs-note">내가 맞히고 공식 예상이 틀리면 승, 반대면 패로 기록돼요.</div></div>' +
       '<div class="sec-title">내 뱃지<small>' + earned.length + '개 보유</small></div>' +
       '<div class="card" style="padding:14px 16px">' +
       (earned.length ? '<div class="my-badges">' + earned.join('') + '</div>' : '<div class="cm-lock" style="margin:0 0 4px">아직 획득한 뱃지가 없어요. 한 분야에서 ' + Store.TITLE_MIN + '회 이상 정산하면 타이틀에 도전할 수 있어요.</div>') +
       '<ul class="cs-list">' + catRows + '</ul></div>' +
       '<div class="sec-title">달성형 뱃지<small>' + ach.filter(function (b) { return b.got; }).length + '/' + ach.length + '</small></div><div class="badges">' + achGrid + '</div>' +
-      '<div class="card" style="margin-top:12px"><div class="vs-head"><h3>vs 공식 예상 대결 전적</h3><span class="muted" style="font-size:11px">해외 배당·시장 등</span></div>' +
-      '<div class="vs-score"><span class="num w">' + m.vsWins + '승</span><span class="num l">' + m.vsLosses + '패</span><span class="tag">· ' + verdict + '</span></div>' +
-      '<div class="vs-bar"><i class="w" style="width:' + wpct + '%"></i><i class="l" style="width:' + (100 - wpct) + '%"></i></div>' +
-      '<div class="vs-note">내가 맞히고 공식 예상이 틀리면 승, 반대면 패로 기록돼요.</div></div>' +
       '<div class="sec-title" id="me-records">내 예측 기록</div>' +
       '<div class="seg"><button class="' + (meTab === 'progress' ? 'on' : '') + '" data-action="metab" data-tab="progress">진행 중인 예측 (' + prog.length + ')</button><button class="' + (meTab === 'done' ? 'on' : '') + '" data-action="metab" data-tab="done"><span class="seg-lb">정산 완료된 예측 (' + done.length + ')' + (unseenN > 0 ? '<i class="alert-dot seg-dot" role="img" aria-label="확인하지 않은 결과 있음"></i>' : '') + '</span></button></div>' +
       '<div id="me-list">' + (shown.length ? shown.map(function (i) { return predCard(i, Store.myVote(i.id)); }).join('') :
@@ -526,9 +571,9 @@
     for (i = 1; i <= 7; i++) {
       st = i <= ai.doneUpTo ? 'done' : (ai.nextPos === i ? 'today' : '');
       rw = Store.STAMP[i];
-      cells += '<li class="stamp ' + st + (rw > 100 ? ' big' : '') + '"><span class="sd">' + i + '일</span><span class="si" aria-hidden="true">' + (st === 'done' ? ic('check', 16) : (rw > 100 ? '🎁' : 'P')) + '</span><span class="sr font-num">+' + rw + 'P</span></li>';
+      cells += '<li class="stamp ' + st + (rw > 100 ? ' big' : '') + '"><span class="sd">' + i + '일</span><span class="si" aria-hidden="true">' + (st === 'done' ? ic('check', 16) : (rw > 100 ? '+' : 'P')) + '</span><span class="sr font-num">+' + rw + 'P</span></li>';
     }
-    var sub = ai.checked ? '오늘 출석 완료 · 연속 ' + ai.streak + '일째 🔥' : (ai.streak ? '연속 ' + ai.streak + '일째 · 오늘은 ' + ai.nextPos + '일차' : '오늘부터 출석 도장을 찍어요');
+    var sub = ai.checked ? '오늘 출석 완료 · 연속 ' + ai.streak + '일째' : (ai.streak ? '연속 ' + ai.streak + '일째 · 오늘은 ' + ai.nextPos + '일차' : '오늘부터 출석 도장을 찍어요');
     return '<div class="at-h"><div><h2>출석 체크</h2><p>' + sub + '</p></div><button type="button" class="x" data-action="modal-close" aria-label="출석 체크 닫기">✕</button></div>' +
       '<ol class="stamps" aria-label="7일 연속 출석 스탬프">' + cells + '</ol>' +
       '<div class="at-rule font-num">매일 +100P · 3일 연속 +150P · 7일 연속 +300P</div>' +
@@ -543,7 +588,7 @@
     document.body.classList.add('lock');
   }
 
-  /* ---------- 모달: 베팅 금액 선택 바텀시트 (홈·상세 공통) ---------- */
+  /* ---------- 모달: 참여 포인트 선택 바텀시트 (홈·상세 공통) ---------- */
   function betAmount() {
     var av = Store.wallet().avail, k = betCtx.key;
     if (k === 'all') return av;
@@ -559,26 +604,26 @@
     }).join('');
     var presets = [100, 300, 500].map(function (p) {
       return '<button type="button" class="pre font-num' + (betCtx.key === 'p' + p ? ' on' : '') + '" data-action="bet-amt" data-key="p' + p + '"' + (p > av ? ' disabled' : '') + '>' + p + 'P</button>';
-    }).join('') + '<button type="button" class="pre all' + (betCtx.key === 'all' ? ' on' : '') + '" data-action="bet-amt" data-key="all"' + (av <= 0 ? ' disabled' : '') + '>올인' + (av > 0 ? '<small class="font-num">' + N(av) + 'P</small>' : '') + '</button>';
+    }).join('') + '<button type="button" class="pre all' + (betCtx.key === 'all' ? ' on' : '') + '" data-action="bet-amt" data-key="all"' + (av <= 0 ? ' disabled' : '') + '>전액 참여' + (av > 0 ? '<small class="font-num">' + N(av) + 'P</small>' : '') + '</button>';
     var note = '';
     if (av <= 0) {
       var r = Store.reliefInfo();
       note = r.available
         ? '<button type="button" class="relief in-sheet" data-action="relief"><span>촉이 바닥났네요! 재기 지원금 <b class="font-num">+' + Store.RELIEF_AMOUNT + 'P</b> 받기</span><i aria-hidden="true">›</i></button>'
         : '<p class="bet-note">' + (w.locked > 0 ? '가용 포인트가 없어요. 예측 중 ' + N(w.locked) + 'P가 정산되면 다시 걸 수 있어요.' : (r.claimedToday ? '오늘의 재기 지원금은 이미 받았어요. 내일 출석하고 다시 도전해요.' : '가용 포인트가 없어요.')) + '</p>';
-    } else if (av < 100) note = '<p class="bet-note">가용 포인트가 100P 미만이라 <b>올인</b>으로만 걸 수 있어요.</p>';
-    else if (betCtx.key === 'all') note = '<p class="bet-note">올인하면 가용 포인트가 <b class="font-num">0P</b>가 돼요. 정산 전까지 다른 이슈에 걸 수 없어요.</p>';
+    } else if (av < 100) note = '<p class="bet-note">가용 포인트가 100P 미만이라 <b>전액 참여</b>만 할 수 있어요.</p>';
+    else if (betCtx.key === 'all') note = '<p class="bet-note">전액 참여하면 가용 포인트가 <b class="font-num">0P</b>가 돼요. 정산 전까지 다른 이슈에 참여할 수 없어요.</p>';
     var calc = '<div class="calc font-num" aria-live="polite">' +
-      '<div class="cr"><span>' + side + ' 확률 · 예상 배당</span><b>' + c.prob + '% · ×' + c.odds.toFixed(2) + '</b></div>' +
+      '<div class="cr"><span>' + side + ' 확률 · 예상 배율</span><b>' + c.prob + '% · ×' + c.odds.toFixed(2) + '</b></div>' +
       '<div class="cr main"><span>적중 시 예상 수령</span><b class="big ' + side.toLowerCase() + '">' + (amt ? N(c.payout) + 'P' : '–') + '</b></div>' +
       '<div class="cr sub"><span>원금 ' + (amt ? N(amt) : 0) + 'P + 순수익</span><b>' + (amt ? sg(c.profit) : '–') + '</b></div></div>';
-    var label = amt > 0 ? side + ' · ' + (betCtx.key === 'all' ? '올인 ' : '') + N(amt) + 'P로 촉 걸기' : '금액을 선택해 주세요';
+    var label = amt > 0 ? side + ' · ' + (betCtx.key === 'all' ? '전액 참여 ' : '') + N(amt) + 'P로 예측 참여' : '금액을 선택해 주세요';
     body.innerHTML =
       '<div class="bet-h"><div class="bet-q">' + logoHtml(it, 40) + '<div><small>' + it.category + ' · ' + Store.fmtRemain(it.closesAt - Date.now()) + '</small><b>' + esc(it.question) + '</b></div></div>' +
-      '<button type="button" class="x" data-action="modal-close" aria-label="베팅 시트 닫기">✕</button></div>' +
+      '<button type="button" class="x" data-action="modal-close" aria-label="참여 시트 닫기">✕</button></div>' +
       '<div class="bs-row" role="radiogroup" aria-label="예측 방향">' + sideBtns + '</div>' +
       '<div class="bet-av"><span>가용 포인트</span><b class="font-num">' + N(av) + 'P</b></div>' +
-      '<div class="pre-row" role="group" aria-label="베팅 금액">' + presets + '</div>' + note + calc +
+      '<div class="pre-row" role="group" aria-label="참여 포인트">' + presets + '</div>' + note + calc +
       '<button type="button" class="cta ' + side.toLowerCase() + '" data-action="bet-go"' + (amt > 0 ? '' : ' disabled') + '>' + esc(label) + '</button>';
   }
   function openBet(id, side) {
@@ -589,7 +634,7 @@
     var av = Store.wallet().avail;
     closeModal();
     betCtx = { id: id, side: side === 'NO' ? 'NO' : 'YES', key: av >= 100 ? 'p100' : (av > 0 ? 'all' : '') };
-    modalRoot.innerHTML = '<div class="modal" data-action="modal-bg"><div class="sheet bet" role="dialog" aria-modal="true" aria-label="베팅 금액 선택"><div class="grab" aria-hidden="true"></div><div id="bet-body"></div></div></div>';
+    modalRoot.innerHTML = '<div class="modal" data-action="modal-bg"><div class="sheet bet" role="dialog" aria-modal="true" aria-label="참여 포인트 선택"><div class="grab" aria-hidden="true"></div><div id="bet-body"></div></div></div>';
     document.body.classList.add('lock');
     renderBet();
   }
@@ -601,7 +646,7 @@
     pendingAnim = { id: id, from: before };
     closeModal();
     route(true);
-    toast((r.allin ? '올인! ' : '예측 완료! ') + side + ' ' + N(r.amount) + 'P', '적중 시 ' + N(r.payout) + 'P 수령 (' + sg(r.profit) + ') · 가용 ' + N(r.avail) + 'P', 'dark', 3800);
+    toast((r.allin ? '전액 참여! ' : '예측 완료! ') + side + ' ' + N(r.amount) + 'P', '적중 시 ' + N(r.payout) + 'P 수령 (' + sg(r.profit) + ') · 가용 ' + N(r.avail) + 'P', 'dark', 3800);
   }
 
   /* ---------- 모달: 인증 카드 ---------- */
@@ -723,25 +768,35 @@
     if (!un.length) return;
     setTimeout(function () { if (curPage === 'home' && !modalRoot.firstChild) openResult(un[0]); }, 250);
   }
-  // 카드 1장의 데이터/메타(접근성 문구 · 저장 파일명 · 저장 버튼 색). 카드 본체(ShareCard.draw / drawFlop)는 그대로 사용
+  // 플레인 타임스탬프 문구(참여 시점 기준): '3일 전 · YES 예측'
+  function stampText(v) { return Store.fmtAgo(v.t) + ' · ' + v.side + ' 예측'; }
+  // 이 정산 건을 포함해 직전까지 이어진 연속 오답 횟수 (정산 시각 순)
+  function consecutiveFails(id) {
+    var ids = Store.settledResults().slice().reverse(), n = 0, i, k = ids.indexOf(id);
+    if (k < 0) return 0;
+    for (i = k; i >= 0; i--) { if (Store.myVote(ids[i]).correct) break; n++; }
+    return n;
+  }
+  // 카드 1장의 데이터/메타(접근성 문구 · 저장 파일명 · 저장 버튼 색). 카드 본체는 ShareCard.draw / drawFlop (프리뷰·PNG 공통)
   function cardSpec(id) {
     var it = Store.issue(id), v = Store.myVote(id);
     if (!it || !v || it.status !== 'settled') return null;
     if (v.correct) {
       var data = {
         question: it.question, category: it.category, side: v.side, prob: v.prob, amount: v.amount, allin: !!v.allin, payout: v.payout, net: v.net,
+        stamp: stampText(v),
         streak: v.streakAt || Store.me().streak, badge: cardBadge(it, 'god'),
-        beatOfficial: !!v.beatOfficial, officialShort: offShort(it.officialLabel), officialLabel: it.officialLabel, officialProb: it.officialProb,
+        beatOfficial: !!v.beatOfficial && hasOfficial(it), officialShort: offShort(it.officialLabel), officialLabel: hasOfficial(it) ? it.officialLabel : null, officialProb: hasOfficial(it) ? it.officialProb : null,
         series: it.series.filter(function (p) { return !p.final; }), settledText: Store.fmtClock(v.settledAt || Date.now())
       };
       return { id: id, kind: 'win', data: data, text: it.question + (data.badge ? data.badge.text : ''), btn: 'yes', name: 'chok-적중인증카드.png',
-        label: '적중 인증 카드', alt: '적중 인증 카드 미리보기: ' + N(v.amount) + '포인트 베팅, ' + N(v.net) + '포인트 획득' };
+        label: '적중 인증 카드', alt: '적중 인증 카드 미리보기: ' + N(v.amount) + '포인트 참여, ' + N(v.net) + '포인트 획득' };
     }
     var fd = {
       question: it.question, category: it.category, side: v.side, prob: v.prob, amount: v.amount, allin: !!v.allin, net: -v.amount, result: it.result, rev: Store.reverseRate(v),
       oppProfit: Math.max(0, Math.round(v.amount * 100 / Math.max(5, Math.min(95, 100 - v.prob))) - v.amount), // 반대편에 같은 금액을 걸었다면 얻었을 순수익
-      badge: cardBadge(it, 'human'),
-      officialLabel: it.officialLabel, officialProb: it.officialProb, settledText: Store.fmtClock(v.settledAt || Date.now())
+      badge: cardBadge(it, 'human'), stamp: stampText(v), consFail: consecutiveFails(id), officialBeatUs: hasOfficial(it) && it.officialSide === it.result,
+      officialLabel: hasOfficial(it) ? it.officialLabel : null, officialProb: hasOfficial(it) ? it.officialProb : null, settledText: Store.fmtClock(v.settledAt || Date.now())
     };
     return { id: id, kind: 'flop', data: fd, text: it.question + (fd.badge ? fd.badge.text : ''), btn: 'red', name: 'chok-인간지표인증카드.png',
       label: '인간 지표 인증 카드', alt: '인간 지표(똥촉) 인증 카드 미리보기: 반대 적중률 ' + fd.rev + '퍼센트' };
@@ -779,7 +834,7 @@
       var s = it.status === 'settled', v = Store.myVote(it.id);
       return '<div class="ad-item"><div style="display:flex;justify-content:space-between;align-items:center"><span class="badge c-' + it.category + '">' + it.category + '</span><span class="ad-meta">' + (s ? '정산 완료 · ' + it.result : '진행 중 · ' + Store.fmtRemain(it.closesAt - Date.now())) + '</span></div>' +
         '<div class="ad-q">' + esc(it.question) + '</div>' +
-        (v && !v.demo ? '<div class="ad-bet font-num">내 베팅 · ' + v.side + ' ' + betLabel(v) + (s ? (v.correct ? ' → 적중 ' + sg(v.net) : ' → 오답 ' + sg(-v.amount)) : ' (예측 중)') + '</div>' : '') +
+        (v && !v.demo ? '<div class="ad-bet font-num">내 참여 · ' + v.side + ' ' + betLabel(v) + (s ? (v.correct ? ' → 적중 ' + sg(v.net) : ' → 오답 ' + sg(-v.amount)) : ' (예측 중)') + '</div>' : '') +
         '<div class="ad-btns"><button class="y' + (s && it.result === 'YES' ? ' picked' : '') + '" data-action="settle" data-id="' + it.id + '" data-r="YES"' + (s ? ' disabled' : '') + '>' + (s && it.result === 'YES' ? '✓ YES 확정됨' : 'YES 확정') + '</button>' +
         '<button class="n' + (s && it.result === 'NO' ? ' picked' : '') + '" data-action="settle" data-id="' + it.id + '" data-r="NO"' + (s ? ' disabled' : '') + '>' + (s && it.result === 'NO' ? '✓ NO 확정됨' : 'NO 확정') + '</button></div></div>';
     }).join('');
@@ -801,7 +856,7 @@
       '<div class="two"><label>카테고리<select name="category">' + cats + '</select></label><label>마감(시간 뒤)<input name="hours" type="number" min="0.1" step="any" value="24"></label></div>' +
       '<label>질문<input name="question" placeholder="예) 이번 주말 한국 시리즈 1위는 신작일까요?" maxlength="60" required></label>' +
       '<label>정산 기준<input name="criteria" placeholder="예) 공식 차트 마감 시점 기준 정산" maxlength="80"></label>' +
-      '<div class="two"><label>공식 예상 이름<input name="officialLabel" placeholder="시장 컨센서스" maxlength="14"></label><label>공식 YES 확률(%)<input name="officialProb" type="number" min="1" max="99" value="40"></label></div>' +
+      '<div class="two"><label>공식 예상 이름<input name="officialLabel" placeholder="시장 컨센서스" maxlength="14"></label><label>공식 YES 확률(%)<input name="officialProb" type="number" min="1" max="99" placeholder="비우면 비교 없음"></label></div>' +
       '<button class="btn block" type="submit">이슈 추가</button></form>' +
       '<button type="button" class="ad-replay" data-action="replay-results">테스트: 미확인 결과 팝업 다시 보기</button>' +
       '<button class="danger" data-action="reset">데모 초기화</button></div></div></div>';
@@ -817,7 +872,7 @@
   function replayResultsTest() {
     var n = Store.resetSeenResults();
     freshIds = [];
-    if (!n) return toast('다시 볼 정산 결과가 없어요', '내가 베팅한 이슈가 정산되면 여기서 다시 확인할 수 있어요', '');
+    if (!n) return toast('다시 볼 정산 결과가 없어요', '내가 참여한 이슈가 정산되면 여기서 다시 확인할 수 있어요', '');
     autoShown = true; // 라우터의 '최초 진입' 자동 팝업과 중복되지 않게, 아래에서 직접 한 번만 실행
     var m = modalRoot.querySelector('.modal');
     if (m) m.classList.add('closing');
@@ -938,7 +993,7 @@
     if (a === 'result-prev') return stepCard(-1);
     if (a === 'result-next') return stepCard(1);
 
-    /* 베팅 바텀시트 */
+    /* 참여 바텀시트 */
     if (a === 'bet') return openBet(t.dataset.id, t.dataset.side);
     if (a === 'bet-side') { if (betCtx) { betCtx.side = t.dataset.side === 'NO' ? 'NO' : 'YES'; renderBet(); } return; }
     if (a === 'bet-amt') { if (betCtx) { betCtx.key = t.dataset.key; renderBet(); } return; }
@@ -950,7 +1005,7 @@
       var ar = Store.checkIn();
       if (!ar.ok) return toast(ar.msg, '', 'error');
       var body = $('#att-body'); if (body) body.innerHTML = attendInner();
-      toast('출석 완료! +' + ar.reward + 'P', ar.streak + '일 연속 출석 · ' + (ar.pos === 3 ? '3일 연속 보너스 🎉' : (ar.pos === 7 ? '7일 개근 보너스 🎉' : '내일도 만나요')), 'success', 3000);
+      toast('출석 완료! +' + ar.reward + 'P', ar.streak + '일 연속 출석 · ' + (ar.pos === 3 ? '3일 연속 보너스' : (ar.pos === 7 ? '7일 개근 보너스' : '내일도 만나요')), 'success', 3000);
       if (curPage === 'home' || curPage === 'me' || curPage === 'issue') route(true);
       return;
     }
@@ -986,7 +1041,7 @@
       if (!res.voted) toast('정산 완료 · ' + res.result + ' 확정', '이 이슈에는 참여하지 않았어요', '');
       else if (res.correct) {
         var vs = res.vs === 'win' ? ' · 공식 예상 상대 +1승' : '';
-        toast('적중 성공! ' + sg(res.net) + ' 순수익', '원금 포함 ' + N(res.payout) + 'P 가용 포인트로 지급 · 🔥 ' + res.streak + '연속 적중' + vs + (afterRank !== beforeRank ? ' · 랭킹 ' + beforeRank + '위 → ' + afterRank + '위' : ''), 'success', 4600);
+        toast('적중 성공! ' + sg(res.net) + ' 순수익', '원금 포함 ' + N(res.payout) + 'P 가용 포인트로 지급 · ' + res.streak + '연속 적중' + vs + (afterRank !== beforeRank ? ' · 랭킹 ' + beforeRank + '위 → ' + afterRank + '위' : ''), 'success', 4600);
       } else {
         var sid = t.dataset.id;
         toast('아쉽게 빗나갔어요! 인간 지표에 한 걸음 더 가까워졌습니다', sg(-res.amount) + ' 반영 · 인간 지표 인증 카드가 곳 열려요' + (res.vs === 'lose' ? ' · 공식 예상 +1패' : ''), 'violet', 7000, function () {
@@ -1000,7 +1055,7 @@
       if (fresh.length) setTimeout(function () { toast('새 뱃지 획득!', fresh.join(' · '), 'success', 4800); }, 700);
       refreshAdmin();
       route(true);
-      if (res.voted) showResultAfterAdmin(t.dataset.id); // 내가 베팅한 이슈를 정산했으면 어드민을 닫고 인증 카드를 바로 띄움
+      if (res.voted) showResultAfterAdmin(t.dataset.id); // 내가 참여한 이슈를 정산했으면 어드민을 닫고 인증 카드를 바로 띄움
       return;
     }
     if (a === 'reset') {
