@@ -110,8 +110,8 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
     var remain = settled ? '정산 완료' : Store.fmtRemain(it.closesAt - Date.now());
     var urgent = !settled && it.closesAt - Date.now() < 6 * 3600e3;
     var dl = deltaInfo(it);
-    // 1) 상단 1줄 메타
-    var top = '<div class="issue-top"><span class="l"><span class="cat">' + it.category + '</span>' + (hasOfficial(it) ? ' · ' + esc(offShort(it.officialLabel)) + ' ' + it.officialProb + '%' : '') + '</span>' +
+// 1) 상단 1줄 메타
+    var top = '<div class="issue-top"><span class="l"><span class="cat">' + it.category + '</span></span>' +
       '<span class="r">참여 ' + N(Store.participants(it)) + '명 · <span class="' + (urgent ? 'urgent' : '') + '">' + remain + '</span></span></div>';
     var href = '#/issue/' + it.id;
     var qMain = '<h3 class="q-title">' + esc(it.question) + '</h3>';
@@ -119,12 +119,11 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
     var hasOff = hasOfficial(it);
     var offMeta = hasOff ? '<div class="off-meta"><span class="ol">공식 예상</span><i aria-hidden="true">·</i><span class="on">' + esc(offShort(it.officialLabel)) + ' <b class="font-num">YES ' + it.officialProb + '%</b></span></div>' : '';
 
-    // 미참여 + 진행 중: 선명한 액션 카드 (큰 확률 숫자/진행 바 없음)
+// 미참여 + 진행 중: 선명한 액션 카드 (큰 확률 숫자/진행 바 없음)
     // 시맨틱 분리: 상세 이동 링크(메타·로고·질문)와 YES/NO 버튼을 형제 요소로 둔다.
     if (!v && !settled) {
-      var delta = '<span class="q-delta font-num ' + dl.cls + '" aria-label="' + dl.aria + '"><span class="u">24h</span> ' + dl.txt + '</span>';
       return '<article class="card issue fresh"><a class="i-link" href="' + href + '">' + top +
-        '<div class="q-row">' + logoHtml(it, 40) + '<div class="q-main">' + qMain + delta + '</div></div>' + offMeta + '</a>' +
+        '<div class="q-row">' + logoHtml(it, 40) + '<div class="q-main">' + qMain + '</div></div>' + offMeta + '</a>' +
         '<div class="cv-btns">' + cvBtn(it, 'YES') + cvBtn(it, 'NO') + '</div></article>';
     }
 
