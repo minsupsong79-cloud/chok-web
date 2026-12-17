@@ -73,3 +73,29 @@
 
 - 홈 카드 정리 완료(`js/app.js`): 상단 메타 공식 예상 중복 표기 제거, `24h` 변동폭 삭제 (복원 금지)
 - 보류(Hold): 참여 전 비율 비공개(블라인드/블러) 방식은 1차 테스트 후 재검토
+
+## 운영 CMS 및 자동화 현황 (2026-12-17 업데이트)
+
+### 1. Google Sheets + Apps Script 연동 구조 (유지)
+- **역할:** 별도 Admin 웹 대신 구글 시트를 콘텐츠·정산 CMS로 사용 (추후 Supabase 연동 후에도 CMS 역할 유지)
+- **이슈 상태 흐름:** `DRAFT` → `OPEN` → `CLOSED` → `SETTLED` → `ARCHIVED` (행 삭제 원칙 금지)
+- **시트 컬럼 (13열):** `id`, `status`, `result`, `category`, `question`, `criteria`, `officialLabel`, `officialProb`, `closesAt`, `logoUrl`, `logoText`, `logoBg`, `publishAt`
+- **노출 규칙 (`doGet`):** `DRAFT`·`ARCHIVED` 제외, `publishAt`이 미래 시각인 항목은 자동 숨김(비어 있으면 즉시 공개)
+
+### 2. AI 일간 초안 자동화 (무료 등급 최적화)
+- **모델 및 수집 방식:** `gemini-3.5-flash-lite` 기본 호출 + Google News KR RSS(`XmlService`) 조합 (Google Search Grounding 429 회피, HTTP 503 자동 재시도 포함)
+- **초안 메뉴 분리:**
+  - `일간 AI 초안 생성`: 24~72시간 단기 마감 이슈 4건 생성 + `publishAt` 자동 배분
+  - `주간 고정 초안 생성`: 주말 앵커 이슈 3건(비트코인, 넷플릭스 TOP10, 서울 휘발유)
+- **안전장치:** 현재 KST 시각 기준 6시간 이내/과거 마감 이슈 자동 제외, 종목별 판정 기준(`criteria`) 규칙 적용
+
+### 3. 일간 운영 정책 (Daily Loop)
+- **발행:** 주 2회 검수 후 `publishAt` 예약으로 매일 1~2개 자동 공개 (홈 `OPEN` 4~7개 유지)
+- **정산 및 보관:** 결과 확정 시 `result`(`YES`/`NO`) + `SETTLED` 처리. 현재 `localStorage` 단계에서는 미접속 유저 정산을 위해 최소 7일 유지 후 `ARCHIVED` 전환
+
+---
+
+## 다음 마일스톤 (DB 전환 계획)
+- **백엔드 도입:** Supabase 프로젝트 생성 및 핵심 테이블 4개(`profiles`, `issues`, `votes`, `comments`) + 서버 일괄 정산 함수(RPC) 구축
+- **CMS 연동:** Apps Script에 `시트 → Supabase` 단방향 동기화 메뉴 추가
+- **프론트 전환:** UI(`app.js`) 유지, `js/store.js`만 `localStorage`에서 Supabase 연동으로 교체

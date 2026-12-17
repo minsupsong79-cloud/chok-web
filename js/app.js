@@ -1104,6 +1104,7 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
     var dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
     if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) stepCard(dx < 0 ? 1 : -1); // 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전
   }, { passive: true });
-  modalRoot.addEventListener('touchcancel', function () { swipe = null; }, { passive: true });
+modalRoot.addEventListener('touchcancel', function () { swipe = null; }, { passive: true });
   route();
+  Store.syncFromSheet(function (res) { if (res && res.ok) route(true); });
 })();

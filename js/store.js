@@ -5,6 +5,7 @@
   // v4: 포인트 경제(가용/예측 중/순수익) · 출석 · 파산 구제금 · 참여 포인트 · 카테고리 네임드 뱃지.
   // 이전 버전 키(chok:v1, chok_v2, chok_v3)는 삭제·덮어쓰기 없이 그대로 보존한다.
   var KEY = 'chok_v4';
+  var SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbyNFKLRNbUjxU6Lzcs1nJ7mKkvOVsI43gD34B954Xyr3LVbJDI-5yhFdgDMS_pGjfdg/exec'; // https://script.google.com/macros/s/.../exec
   var HOUR = 3600 * 1000, DAY = 24 * HOUR;
   var CATEGORIES = ['스포츠', '금융', '문화', '생활'];
   var START_POINTS = 1000;                 // 최초 진입 지급 포인트
@@ -696,6 +697,112 @@
   function reverseRate(v) { return clamp(Math.round(60 + (v && v.prob ? v.prob : 50) * 0.35), 70, 95); }
   function hitRate() { var m = me(); return m.settledCount ? Math.round((m.correctCount / m.settledCount) * 100) : 0; }
 
+  /* ---------- 구글 시트 연동 (A 방식) ---------- */
+  function hashStr(str) {
+    var h = 2166136261, i;
+    for (i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function syncFromSheet(onDone) {
+    if (!SHEET_API_URL || SHEET_API_URL.indexOf('https://script.google.com/') !== 0) {
+      if (onDone) onDone({ ok: false, reason: 'no_url' });
+      return Promise.resolve({ ok: false, reason: 'no_url' });
+    }
+    return fetch(SHEET_API_URL)
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data || !data.ok || !Array.isArray(data.items) || !data.items.length) {
+          if (onDone) onDone({ ok: false, reason: 'empty' });
+          return { ok: false, reason: 'empty' };
+        }
+        var s = S(), now = Date.now(), byId = {}, next = [], toSettle = [], seenIds = {};
+        s.issues.forEach(function (it) { byId[it.id] = it; });
+
+        data.items.forEach(function (raw) {
+          var id = String(raw.id || '').trim();
+          if (!id || seenIds[id]) return;
+          seenIds[id] = true;
+
+          var sheetStatus = String(raw.status || 'OPEN').trim().toLowerCase();
+          if (sheetStatus !== 'open' && sheetStatus !== 'closed' && sheetStatus !== 'settled') sheetStatus = 'open';
+          var sheetResult = (raw.result === 'YES' || raw.result === 'NO') ? raw.result : null;
+          var closesAt = Date.parse(raw.closesAt);
+          if (isNaN(closesAt)) closesAt = now + 24 * HOUR;
+          var cat = CATEGORIES.indexOf(raw.category) >= 0 ? raw.category : '생활';
+          var hasOp = raw.officialProb !== null && raw.officialProb !== '' && !isNaN(Number(raw.officialProb));
+          var op = hasOp ? clamp(Math.round(Number(raw.officialProb)), 1, 99) : null;
+
+          var prev = byId[id], it;
+          if (prev) {
+            it = prev;
+            it.category = cat;
+            it.question = raw.question || it.question;
+            it.criteria = raw.criteria || it.criteria;
+            it.closesAt = closesAt;
+            it.logoUrl = raw.logoUrl || '';
+            it.logoText = raw.logoText || cat.charAt(0);
+            it.logoBg = raw.logoBg || '#111827';
+            it.archived = false;
+            if (hasOp) {
+              it.officialLabel = raw.officialLabel || '공식 예상';
+              it.officialProb = op;
+              it.officialSide = op >= 50 ? 'YES' : 'NO';
+            } else {
+              delete it.officialLabel; delete it.officialProb; delete it.officialSide;
+            }
+            if (sheetStatus === 'settled' && sheetResult && it.status !== 'settled') {
+              toSettle.push({ id: id, result: sheetResult });
+            } else if (sheetStatus !== 'settled') {
+              it.status = sheetStatus;
+              it.result = null;
+            }
+          } else {
+            var seed = hashStr(id);
+            it = {
+              id: id, category: cat,
+              question: raw.question || '',
+              criteria: raw.criteria || '마감 시점 공식 발표 기준으로 정산',
+              logoUrl: raw.logoUrl || '',
+              logoText: raw.logoText || cat.charAt(0),
+              logoBg: raw.logoBg || '#111827',
+              hm: { side: seed % 2 ? 'YES' : 'NO', pct: 55 + (seed % 26) },
+              status: sheetStatus,
+              result: sheetStatus === 'settled' ? sheetResult : null,
+              yes: 0, no: 0, closesAt: closesAt, createdAt: now, comments: []
+            };
+            if (hasOp) {
+              it.officialLabel = raw.officialLabel || '공식 예상';
+              it.officialProb = op;
+              it.officialSide = op >= 50 ? 'YES' : 'NO';
+            }
+            it.series = makeSeries(now, 50, seed, 50);
+          }
+          next.push(it);
+        });
+
+        // 체험용 과거 정산 기록(archived)이나 내가 이미 참여한 이슈는 유지
+        s.issues.forEach(function (it) {
+          if (!seenIds[it.id] && (it.archived || s.me.votes[it.id])) next.push(it);
+        });
+
+        s.issues = next;
+        toSettle.forEach(function (job) { settle(job.id, job.result); });
+        save();
+
+        try { global.dispatchEvent(new CustomEvent('chok:synced', { detail: { count: data.items.length } })); } catch (e) {}
+        if (onDone) onDone({ ok: true, count: data.items.length });
+        return { ok: true, count: data.items.length };
+      })
+      .catch(function (err) {
+        if (onDone) onDone({ ok: false, error: err });
+        return { ok: false, error: err };
+      });
+  }
+
   global.Store = {
     CATEGORIES: CATEGORIES, STAMP: STAMP, GOD_TITLE: GOD_TITLE, HUMAN_TITLE: HUMAN_TITLE, TITLE_MIN: TITLE_MIN,
     START_POINTS: START_POINTS, RELIEF_AMOUNT: RELIEF_AMOUNT, RELIEF_LIMIT: RELIEF_LIMIT,
@@ -711,6 +818,7 @@
     repBadge: repBadge, badgeKeys: badgeKeys, hitRate: hitRate, reverseRate: reverseRate,
     settledResults: settledResults, unseenResults: unseenResults, isSeen: isSeen, markSeen: markSeen, latestResult: latestResult, closeResultBanner: closeResultBanner, resetSeenResults: resetSeenResults,
     weeklyDeadline: weeklyDeadline,
+    syncFromSheet: syncFromSheet,
     fmtRemain: fmtRemain, fmtAgo: fmtAgo, fmtClock: fmtClock, fmtNum: fmtNum
   };
 })(window);
