@@ -136,9 +136,9 @@ b,strong{font-weight:700}
 .done-chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:5px;background:#EEE;color:var(--ink2)}
 
 /* 질문 좌측 로고 썸네일 (40px / 상세 44px). 이미지 실패 시 .fb → 브랜드 컬러 + 폴백 텍스트 */
-.lg{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;padding:6px;border-radius:10px;background:#FFFFFF;border:1px solid #E5E7EB;overflow:hidden}
+.lg{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border-radius:10px;background:#FFFFFF;border:1px solid #E5E7EB;overflow:hidden}
 .lg.lg-44{width:44px;height:44px}
-.lg img{display:block;width:100%;height:100%;object-fit:contain}
+.lg img{display:block;width:72%;height:72%;object-fit:contain;transform:scale(var(--lg-scale,1));transform-origin:center}
 .lg .lg-fb{display:none}
 .lg.fb img{display:none}
 .lg.fb .lg-fb{display:grid;position:absolute;inset:0;place-items:center;color:#FFFFFF;font-weight:700;font-size:15px;letter-spacing:-.02em;line-height:1}
@@ -738,48 +738,9 @@ article.pred.pc{cursor:pointer}
 .lg-fb.lg-badge.lg-t4 { font-size: 10px; letter-spacing: -0.04em; }
 .lg-44 .lg-fb.lg-badge.lg-t3 { font-size: 13px; }
 .lg-44 .lg-fb.lg-badge.lg-t4 { font-size: 11px; }
-
 .lg-fb.lg-svg {
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 .lg-fb.lg-svg svg {
-  display: block;
-}
-
-/* 실제 로고 비율 유지 + 폴백 뱃지/SVG 스타일 */
-.lg img {
-  object-fit: contain;
-  display: block;
-}
-.lg-fb.lg-badge {
-  font-family: 'Inter Tight', 'Pretendard', -apple-system, sans-serif;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  white-space: nowrap;
-  padding: 0 3px;
-  line-height: 1;
-  box-sizing: border-box;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-}
-.lg-fb.lg-badge.lg-t2 { font-size: 13.5px; }
-.lg-fb.lg-badge.lg-t3 { font-size: 12px; }
-.lg-fb.lg-badge.lg-t4 { font-size: 10px; letter-spacing: -0.04em; }
-.lg-44 .lg-fb.lg-badge.lg-t3 { font-size: 13px; }
-.lg-44 .lg-fb.lg-badge.lg-t4 { font-size: 11px; }
-.lg-fb.lg-svg {
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
-}
-.lg-fb.lg-svg svg {
-  display: block;
-}
-
-/* 로고 크기 기준 통일 (70%) + scale 넘침 차단 */
-.lg {
-  overflow: hidden;
-}
-.lg img {
-  width: 70%;
-  height: 70%;
-  object-fit: contain;
   display: block;
 }
