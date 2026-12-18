@@ -721,3 +721,65 @@ article.pred.pc{cursor:pointer}
 @media (min-width:431px){
   .view{padding-top:calc(var(--top) + 14px)}
 }
+
+/* 하이브리드 로고: 리그 약어 뱃지 & 주제별 SVG 아이콘 */
+.lg-fb.lg-badge {
+  font-family: 'Inter Tight', 'Pretendard', -apple-system, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  padding: 0 3px;
+  line-height: 1;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.lg-fb.lg-badge.lg-t2 { font-size: 13.5px; }
+.lg-fb.lg-badge.lg-t3 { font-size: 12px; }
+.lg-fb.lg-badge.lg-t4 { font-size: 10px; letter-spacing: -0.04em; }
+.lg-44 .lg-fb.lg-badge.lg-t3 { font-size: 13px; }
+.lg-44 .lg-fb.lg-badge.lg-t4 { font-size: 11px; }
+
+.lg-fb.lg-svg {
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.lg-fb.lg-svg svg {
+  display: block;
+}
+
+/* 실제 로고 비율 유지 + 폴백 뱃지/SVG 스타일 */
+.lg img {
+  object-fit: contain;
+  display: block;
+}
+.lg-fb.lg-badge {
+  font-family: 'Inter Tight', 'Pretendard', -apple-system, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  padding: 0 3px;
+  line-height: 1;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.lg-fb.lg-badge.lg-t2 { font-size: 13.5px; }
+.lg-fb.lg-badge.lg-t3 { font-size: 12px; }
+.lg-fb.lg-badge.lg-t4 { font-size: 10px; letter-spacing: -0.04em; }
+.lg-44 .lg-fb.lg-badge.lg-t3 { font-size: 13px; }
+.lg-44 .lg-fb.lg-badge.lg-t4 { font-size: 11px; }
+.lg-fb.lg-svg {
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.lg-fb.lg-svg svg {
+  display: block;
+}
+
+/* 로고 크기 기준 통일 (70%) + scale 넘침 차단 */
+.lg {
+  overflow: hidden;
+}
+.lg img {
+  width: 70%;
+  height: 70%;
+  object-fit: contain;
+  display: block;
+}

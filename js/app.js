@@ -88,14 +88,121 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
   }
 
   /* ---------- 공통 조각 ---------- */
-  /* 질문 좌측 로고 썸네일: 이미지 로딩 실패/차단 시 onerror 로 .fb 클래스를 붙여 브랜드 컬러 + 폴백 텍스트로 대체 (깨진 이미지 미노출) */
+/* 질문 좌측 로고 썸네일: 테스트용 실제 브랜드/리그 로고 (시각적 크기 보정 포함) */
+  var USE_REAL_LOGOS = true;
+  var FAV = function (domain) { return 'https://www.google.com/s2/favicons?domain=' + domain + '&sz=128'; };
+
+  var BRAND_LOGOS = [
+    // 스포츠 리그 (ESPN 고해상도 256px + 여백 보정 scale)
+    { re: /\bnba\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nba.png&w=256&h=256', scale: 1.32 },
+    { re: /\bmlb\b|메이저리그/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/mlb.png&w=256&h=256', scale: 1.18 },
+    { re: /\bufc\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/ufc.png&w=256&h=256', scale: 1.12 },
+    { re: /\bepl\b|프리미어리그/i, url: FAV('premierleague.com'), scale: 0.92 },
+    { re: /\bucl\b|챔피언스리그/i, url: FAV('uefa.com'), scale: 0.95 },
+    { re: /\blck\b|롤챔스/i, url: FAV('lolesports.com'), scale: 0.92 },
+    { re: /\bf1\b|포뮬러/i, url: FAV('formula1.com'), scale: 0.95 },
+// 국내 리그 공식 심볼 (위키미디어 고해상도 직링크)
+    { re: /\bkbl\b|프로농구/i, url: 'https://en.wikipedia.org/wiki/Special:FilePath/Korean_Basketball_League_logo.png', scale: 1.12 },
+    { re: /\bkbo\b|프로야구/i, url: 'https://ko.wikipedia.org/wiki/Special:FilePath/Korea_Baseball_Organization_-_2022_logo_with_wordmark_horizontal.svg', scale: 1.25 },
+    // 고해상도 PNG/SVG를 images/logos/ 폴더에 넣으면 아래 주석을 풀어 바로 연결 가능
+    // { re: /\bkbl\b|프로농구/i, url: 'images/logos/kbl.png', scale: 1.0 },
+    // { re: /\bkbo\b|프로야구/i, url: 'images/logos/kbo.png', scale: 1.0 },
+    // { re: /v리그|v-리그|프로배구/i, url: 'images/logos/kovo.png', scale: 1.0 },
+
+    // OTT · 엔터 · 플랫폼 (꽉 찬 아이콘은 0.8~0.85로 시각적 축소)
+    { re: /쿠팡플레이/i, url: FAV('coupangplay.com'), scale: 0.80 },
+    { re: /넷플릭스|\bnetflix\b/i, url: 'https://cdn.simpleicons.org/netflix/E50914', scale: 0.85 },
+    { re: /티빙|\btving\b/i, url: FAV('tving.com'), scale: 0.85 },
+    { re: /디즈니\+|디즈니플러스/i, url: FAV('disneyplus.com'), scale: 0.88 },
+    { re: /웨이브|\bwavve\b/i, url: FAV('wavve.com'), scale: 0.85 },
+    { re: /멜론|\bmelon\b/i, url: FAV('melon.com'), scale: 0.85 },
+    { re: /유튜브|\byoutube\b/i, url: 'https://cdn.simpleicons.org/youtube/FF0000', scale: 0.88 },
+
+    // 금융 · 크립토 · 빅테크
+    { re: /비트코인|\bbtc\b/i, url: 'https://cdn.simpleicons.org/bitcoin/F7931A', scale: 0.88 },
+    { re: /이더리움|\beth\b/i, url: 'https://cdn.simpleicons.org/ethereum/627EEA', scale: 0.88 },
+    { re: /엔비디아|\bnvidia\b/i, url: 'https://cdn.simpleicons.org/nvidia/76B900', scale: 0.90 },
+    { re: /테슬라|\btesla\b/i, url: 'https://cdn.simpleicons.org/tesla/CC0000', scale: 0.85 },
+    { re: /애플|\bapple\b/i, url: 'https://cdn.simpleicons.org/apple/111111', scale: 0.84 },
+    { re: /삼성전자|삼성/i, url: FAV('samsung.com'), scale: 0.92 }
+  ];
+
+  var LEAGUE_BADGES = [
+    { re: /\bnba\b/i, text: 'NBA', bg: '#1D428A', fg: '#FFFFFF' },
+    { re: /\bkbl\b|프로농구/i, text: 'KBL', bg: '#0F2A5F', fg: '#FFFFFF' },
+    { re: /\bwkbl\b|여자농구/i, text: 'WKBL', bg: '#6D28D9', fg: '#FFFFFF' },
+    { re: /\bmlb\b|메이저리그/i, text: 'MLB', bg: '#041E42', fg: '#FFFFFF' },
+    { re: /\bkbo\b|프로야구/i, text: 'KBO', bg: '#002561', fg: '#FFFFFF' },
+    { re: /\bepl\b|프리미어리그/i, text: 'EPL', bg: '#37003C', fg: '#FFFFFF' },
+    { re: /\bucl\b|챔피언스리그/i, text: 'UCL', bg: '#0E1E5B', fg: '#FFFFFF' },
+    { re: /v리그|v-리그|프로배구/i, text: 'V리그', bg: '#0369A1', fg: '#FFFFFF' },
+    { re: /k리그|k-리그/i, text: 'K1', bg: '#0F172A', fg: '#FFFFFF' },
+    { re: /\blck\b|롤챔스/i, text: 'LCK', bg: '#111827', fg: '#FFFFFF' },
+    { re: /\bufc\b/i, text: 'UFC', bg: '#B91C1C', fg: '#FFFFFF' },
+    { re: /\bf1\b|포뮬러/i, text: 'F1', bg: '#DC2626', fg: '#FFFFFF' },
+    { re: /비트코인|\bbtc\b/i, text: 'BTC', bg: '#F7931A', fg: '#FFFFFF' },
+    { re: /이더리움|\beth\b/i, text: 'ETH', bg: '#627EEA', fg: '#FFFFFF' },
+    { re: /환율|원달러|\busd\b/i, text: 'USD', bg: '#047857', fg: '#FFFFFF' }
+  ];
+  var TOPIC_ICONS = {
+    snow: { bg: '#E0F2FE', fg: '#0284C7', svg: '<path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M4.5 9.5L7 12l-2.5 2.5M19.5 9.5L17 12l2.5 2.5"/>' },
+    weather: { bg: '#E0F2FE', fg: '#0369A1', svg: '<path d="M17.5 19H8a4 4 0 1 1 .9-7.9A5.5 5.5 0 0 1 19.5 13a3 3 0 0 1-2 6Z"/><path d="M12 3v1.5M5.5 6.5l1 1M18.5 6.5l-1 1"/>' },
+    drama: { bg: '#F3E8FF', fg: '#7C3AED', svg: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8.5 3.5L12 7l3.5-3.5"/><path d="M10 11.5l4.5 2.5-4.5 2.5v-5z" fill="currentColor" stroke="none"/>' },
+    movie: { bg: '#FEE2E2', fg: '#DC2626', svg: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h18M3 16h4M17 8h4M17 16h4"/>' },
+    music: { bg: '#FCE7F3', fg: '#DB2777', svg: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' },
+    award: { bg: '#FEF3C7', fg: '#D97706', svg: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M6 4h12v6a6 6 0 0 1-12 0V4Z"/><path d="M12 16v4M8 20h8"/>' },
+    oil: { bg: '#FEF3C7', fg: '#B45309', svg: '<path d="M12 3.5C12 3.5 6 10.2 6 14.5a6 6 0 0 0 12 0C18 10.2 12 3.5 12 3.5Z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>' },
+    chart: { bg: '#ECFDF5', fg: '#059669', svg: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
+    sports: { bg: '#DBEAFE', fg: '#1D4ED8', svg: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 0 0 18M12 3a13 13 0 0 1 0 18"/>' },
+    trend: { bg: '#F1F5F9', fg: '#475569', svg: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>' }
+  };
+
+  function resolveBrandLogo(it) {
+    var text = (it.question || '') + ' ' + (it.logoText || '');
+    for (var i = 0; i < BRAND_LOGOS.length; i++) {
+      if (BRAND_LOGOS[i].re.test(text)) return BRAND_LOGOS[i];
+    }
+    return null;
+  }
+  function resolveBadge(it) {
+    var text = (it.question || '') + ' ' + (it.logoText || '');
+    var cat = String(it.category || '').trim();
+    for (var i = 0; i < LEAGUE_BADGES.length; i++) {
+      if (LEAGUE_BADGES[i].re.test(text)) return { type: 'badge', text: LEAGUE_BADGES[i].text, bg: LEAGUE_BADGES[i].bg, fg: LEAGUE_BADGES[i].fg };
+    }
+    var k = 'trend';
+    if (/폭설|대설|적설|한파|영하|눈이|눈\s/.test(text)) k = 'snow';
+    else if (/날씨|기온|강수|태풍|미세먼지|폭염|장마|weat/i.test(text)) k = 'weather';
+    else if (/박스오피스|영화|관객|개봉|예매율|극장|movie/i.test(text)) k = 'movie';
+    else if (/드라마|시청률|화제성|넷플릭스|쿠팡플레이|티빙|디즈니|예능|방송|ott|dram/i.test(text)) k = 'drama';
+    else if (/음원|멜론|차트|신곡|컴백|콘서트|가요|빌보드|아이돌|유튜브|music/i.test(text)) k = 'music';
+    else if (/시상식|연예대상|연기대상|수상|오스카/.test(text)) k = 'award';
+    else if (/휘발유|유가|기름값|오피넷|경유|\boil\b/i.test(text)) k = 'oil';
+    else if (/코스피|코스닥|나스닥|증시|주가|금리|삼성전자|엔비디아|테슬라|애플/.test(text)) k = 'chart';
+    else if (/경기|승리|선발|출전|득점|축구|야구|농구|배구|손흥민|이강인|김민재/.test(text)) k = 'sports';
+    else if (cat === '스포츠') k = 'sports';
+    else if (cat === '문화') k = 'drama';
+    else if (cat === '금융') k = 'chart';
+    var icObj = TOPIC_ICONS[k];
+    return { type: 'icon', bg: icObj.bg, fg: icObj.fg, svg: icObj.svg };
+  }
   function logoHtml(it, size) {
-    // 외부 파비콘 대신 Lucide 벡터 아이콘 + 연한 틴트 박스 (예: 휘발유 = Fuel)
     if (it.logoIcon) return '<span class="lg lg-' + size + ' ico" style="background:' + esc(it.logoTint || '#F3F4F6') + '" aria-hidden="true">' + ic(it.logoIcon, size - 20) + '</span>';
-    var txt = String(it.logoText || it.category.charAt(0)), bg = it.logoBg || '#111111', hasImg = !!it.logoUrl;
+    var brand = (!it.logoUrl && USE_REAL_LOGOS) ? resolveBrandLogo(it) : null;
+    var imgUrl = it.logoUrl || (brand ? brand.url : '');
+    var imgScale = brand && brand.scale ? brand.scale : 1;
+    var imgStyle = imgScale !== 1 ? ' style="transform:scale(' + imgScale + ')"' : '';
+    var hasImg = !!imgUrl, b = resolveBadge(it), fbHtml;
+    if (b.type === 'badge') {
+      var szCls = (/[가-힣]/.test(b.text) || b.text.length >= 4) ? 'lg-t4' : (b.text.length === 3 ? 'lg-t3' : 'lg-t2');
+      fbHtml = '<span class="lg-fb lg-badge ' + szCls + '" style="background:' + esc(b.bg) + ';color:' + esc(b.fg) + '">' + esc(b.text) + '</span>';
+    } else {
+      var px = Math.round(size * 0.54);
+      fbHtml = '<span class="lg-fb lg-svg" style="background:' + esc(b.bg) + ';color:' + esc(b.fg) + '"><svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b.svg + '</svg></span>';
+    }
     return '<span class="lg lg-' + size + (hasImg ? '' : ' fb') + '" aria-hidden="true">' +
-      (hasImg ? '<img src="' + esc(it.logoUrl) + '" alt="" width="' + (size - 14) + '" height="' + (size - 14) + '" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fb\')">' : '') +
-      '<span class="lg-fb len' + Math.min(txt.length, 4) + '" style="background:' + esc(bg) + '">' + esc(txt) + '</span></span>';
+      (hasImg ? '<img src="' + esc(imgUrl) + '" alt=""' + imgStyle + ' decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fb\')">' : '') +
+      fbHtml + '</span>';
   }
   // 홈 카드 YES/NO 버튼: 디자인은 그대로, 누르면 상세 이동 대신 참여 바텀시트가 열린다
   function cvBtn(it, side) {

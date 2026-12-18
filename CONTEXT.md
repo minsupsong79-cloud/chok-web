@@ -99,3 +99,24 @@
 - **백엔드 도입:** Supabase 프로젝트 생성 및 핵심 테이블 4개(`profiles`, `issues`, `votes`, `comments`) + 서버 일괄 정산 함수(RPC) 구축
 - **CMS 연동:** Apps Script에 `시트 → Supabase` 단방향 동기화 메뉴 추가
 - **프론트 전환:** UI(`app.js`) 유지, `js/store.js`만 `localStorage`에서 Supabase 연동으로 교체
+
+## 최근 변경 사항 (2026-12-18)
+
+### 1. 프론트엔드 로고/아이콘 시스템 개편 (`js/app.js`, `css/style.css`, `index.html`)
+- **테스트용 실제 로고 자동 매핑:** `USE_REAL_LOGOS = true` 스위치 및 `BRAND_LOGOS` 배열 추가 (NBA·MLB·UFC·EPL·KBL·KBO·OTT·빅테크·크립토 등 질문 키워드 기반 자동 매칭).
+- **시각적 비율 보정:** 원본 여백이 다른 로고(NBA·쿠팡플레이·KBO 등)를 `.lg img` 70% 기준 + 로고별 `scale` 값으로 크기 균형 조정.
+- **자동 폴백 체계:** 외부 로고 실패 또는 일반 주제(날씨·폭설·드라마·영화·음원·유가·증시 등)는 리그/코인 약어 타이포 뱃지(`LEAGUE_BADGES`)와 내장 SVG 아이콘(`TOPIC_ICONS`)으로 자동 렌더링.
+- **캐시 갱신:** `index.html`의 `style.css`, `app.js` 쿼리 버전을 `?v=5`로 업데이트.
+
+### 2. 구글 시트 CMS / Apps Script 고도화 (`Code.gs`)
+- **아카이빙 자동화:** `촉 운영` 메뉴에 `ARCHIVED` 행을 `archive` 탭으로 자동 이동·정리하는 기능 추가 (`archiveCompletedIssues`).
+- **AI 초안 다양화:** `스포츠·엔터 집중 AI 초안(4건)` 메뉴 추가, RSS 피드 분리(국내/해외 스포츠·엔터·K팝) 및 `issues`+`archive` 최근 25개 질문 기준 중복 주제 차단(`getRecentQuestions`).
+
+## 정식 출시(퍼블릭 오픈) 전 필수 체크
+- **상표권·저작권 대응:** 퍼블릭 오픈 직전 `js/app.js`의 `USE_REAL_LOGOS`를 `false`로 전환해 공식 스포츠 리그·기업 로고를 일괄 비활성화(타이포 뱃지 + 자체 SVG 아이콘 모드로 전환).
+- 구글 시트 및 주간 고정 스크립트 내 기업 `logoUrl`(넷플릭스 등) 비우기.
+
+## 다음 작업 (우선순위)
+1. **Supabase DB 세팅:** 핵심 테이블(`profiles`, `issues`, `votes`, `comments`) 생성 및 시트 → DB 동기화 연결.
+2. **서버 기준 자동 마감 & 정산:** `closes_at` 경과 시 서버 자동 투표 차단, 운영자 `YES`/`NO` 확정 시 서버 일괄 정산 함수 구현.
+3. **프론트 연동 전환:** `js/store.js`를 `localStorage`에서 Supabase API 기반으로 전환.
