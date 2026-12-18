@@ -88,43 +88,39 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
   }
 
   /* ---------- 공통 조각 ---------- */
-/* 질문 좌측 로고 썸네일: 테스트용 실제 브랜드/리그 로고 (시각적 크기 보정 포함) */
+/* 질문 좌측 로고 썸네일: 테스트용 실제 브랜드/리그 로고 자동 매핑 (퍼블릭 오픈 시 false로 전환) */
   var USE_REAL_LOGOS = true;
   var FAV = function (domain) { return 'https://www.google.com/s2/favicons?domain=' + domain + '&sz=128'; };
 
   var BRAND_LOGOS = [
-    // 스포츠 리그 (ESPN 고해상도 256px + 여백 보정 scale)
-    { re: /\bnba\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nba.png&w=256&h=256', scale: 1.32 },
-    { re: /\bmlb\b|메이저리그/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/mlb.png&w=256&h=256', scale: 1.18 },
-    { re: /\bufc\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/ufc.png&w=256&h=256', scale: 1.12 },
-    { re: /\bepl\b|프리미어리그/i, url: FAV('premierleague.com'), scale: 0.92 },
-    { re: /\bucl\b|챔피언스리그/i, url: FAV('uefa.com'), scale: 0.95 },
-    { re: /\blck\b|롤챔스/i, url: FAV('lolesports.com'), scale: 0.92 },
-    { re: /\bf1\b|포뮬러/i, url: FAV('formula1.com'), scale: 0.95 },
-// 국내 리그 공식 심볼 (위키미디어 고해상도 직링크)
-    { re: /\bkbl\b|프로농구/i, url: 'https://en.wikipedia.org/wiki/Special:FilePath/Korean_Basketball_League_logo.png', scale: 1.12 },
-    { re: /\bkbo\b|프로야구/i, url: 'https://ko.wikipedia.org/wiki/Special:FilePath/Korea_Baseball_Organization_-_2022_logo_with_wordmark_horizontal.svg', scale: 1.25 },
-    // 고해상도 PNG/SVG를 images/logos/ 폴더에 넣으면 아래 주석을 풀어 바로 연결 가능
-    // { re: /\bkbl\b|프로농구/i, url: 'images/logos/kbl.png', scale: 1.0 },
-    // { re: /\bkbo\b|프로야구/i, url: 'images/logos/kbo.png', scale: 1.0 },
-    // { re: /v리그|v-리그|프로배구/i, url: 'images/logos/kovo.png', scale: 1.0 },
-
-    // OTT · 엔터 · 플랫폼 (꽉 찬 아이콘은 0.8~0.85로 시각적 축소)
-    { re: /쿠팡플레이/i, url: FAV('coupangplay.com'), scale: 0.80 },
-    { re: /넷플릭스|\bnetflix\b/i, url: 'https://cdn.simpleicons.org/netflix/E50914', scale: 0.85 },
-    { re: /티빙|\btving\b/i, url: FAV('tving.com'), scale: 0.85 },
-    { re: /디즈니\+|디즈니플러스/i, url: FAV('disneyplus.com'), scale: 0.88 },
-    { re: /웨이브|\bwavve\b/i, url: FAV('wavve.com'), scale: 0.85 },
-    { re: /멜론|\bmelon\b/i, url: FAV('melon.com'), scale: 0.85 },
-    { re: /유튜브|\byoutube\b/i, url: 'https://cdn.simpleicons.org/youtube/FF0000', scale: 0.88 },
-
+    // 스포츠 리그
+    { re: /\bnba\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nba.png&w=100&h=100' },
+    { re: /\bmlb\b|메이저리그/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/mlb.png&w=100&h=100' },
+    { re: /\bufc\b/i, url: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/ufc.png&w=100&h=100' },
+    { re: /\bkbl\b|프로농구/i, url: FAV('kbl.or.kr') },
+    { re: /\bwkbl\b|여자농구/i, url: FAV('wkbl.or.kr') },
+    { re: /\bkbo\b|프로야구/i, url: FAV('koreabaseball.com') },
+    { re: /\bepl\b|프리미어리그/i, url: FAV('premierleague.com'), scale: 2.22 },
+    { re: /\bucl\b|챔피언스리그/i, url: FAV('uefa.com') },
+    { re: /v리그|v-리그|프로배구/i, url: FAV('kovo.co.kr') },
+    { re: /k리그|k-리그/i, url: FAV('kleague.com') },
+    { re: /\blck\b|롤챔스/i, url: FAV('lolesports.com') },
+    { re: /\bf1\b|포뮬러/i, url: FAV('formula1.com') },
+    // OTT · 엔터 · 플랫폼
+    { re: /쿠팡플레이/i, url: FAV('coupangplay.com') },
+    { re: /넷플릭스|\bnetflix\b/i, url: 'https://cdn.simpleicons.org/netflix/E50914' },
+    { re: /티빙|\btving\b/i, url: FAV('tving.com') },
+    { re: /디즈니\+|디즈니플러스/i, url: FAV('disneyplus.com') },
+    { re: /웨이브|\bwavve\b/i, url: FAV('wavve.com') },
+    { re: /멜론|\bmelon\b/i, url: FAV('melon.com') },
+    { re: /유튜브|\byoutube\b/i, url: 'https://cdn.simpleicons.org/youtube/FF0000' },
     // 금융 · 크립토 · 빅테크
-    { re: /비트코인|\bbtc\b/i, url: 'https://cdn.simpleicons.org/bitcoin/F7931A', scale: 0.88 },
-    { re: /이더리움|\beth\b/i, url: 'https://cdn.simpleicons.org/ethereum/627EEA', scale: 0.88 },
-    { re: /엔비디아|\bnvidia\b/i, url: 'https://cdn.simpleicons.org/nvidia/76B900', scale: 0.90 },
-    { re: /테슬라|\btesla\b/i, url: 'https://cdn.simpleicons.org/tesla/CC0000', scale: 0.85 },
-    { re: /애플|\bapple\b/i, url: 'https://cdn.simpleicons.org/apple/111111', scale: 0.84 },
-    { re: /삼성전자|삼성/i, url: FAV('samsung.com'), scale: 0.92 }
+    { re: /비트코인|\bbtc\b/i, url: 'https://cdn.simpleicons.org/bitcoin/F7931A' },
+    { re: /이더리움|\beth\b/i, url: 'https://cdn.simpleicons.org/ethereum/627EEA' },
+    { re: /엔비디아|\bnvidia\b/i, url: 'https://cdn.simpleicons.org/nvidia/76B900' },
+    { re: /테슬라|\btesla\b/i, url: 'https://cdn.simpleicons.org/tesla/CC0000' },
+    { re: /애플|\bapple\b/i, url: 'https://cdn.simpleicons.org/apple/111111' },
+    { re: /삼성전자|삼성/i, url: FAV('samsung.com') }
   ];
 
   var LEAGUE_BADGES = [
@@ -160,9 +156,9 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
   function resolveBrandLogo(it) {
     var text = (it.question || '') + ' ' + (it.logoText || '');
     for (var i = 0; i < BRAND_LOGOS.length; i++) {
-      if (BRAND_LOGOS[i].re.test(text)) return BRAND_LOGOS[i];
+      if (BRAND_LOGOS[i].re.test(text)) return BRAND_LOGOS[i].url;
     }
-    return null;
+    return '';
   }
   function resolveBadge(it) {
     var text = (it.question || '') + ' ' + (it.logoText || '');
@@ -188,10 +184,7 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
   }
   function logoHtml(it, size) {
     if (it.logoIcon) return '<span class="lg lg-' + size + ' ico" style="background:' + esc(it.logoTint || '#F3F4F6') + '" aria-hidden="true">' + ic(it.logoIcon, size - 20) + '</span>';
-    var brand = (!it.logoUrl && USE_REAL_LOGOS) ? resolveBrandLogo(it) : null;
-    var imgUrl = it.logoUrl || (brand ? brand.url : '');
-    var imgScale = brand && brand.scale ? brand.scale : 1;
-    var imgStyle = imgScale !== 1 ? ' style="transform:scale(' + imgScale + ')"' : '';
+    var imgUrl = it.logoUrl || (USE_REAL_LOGOS ? resolveBrandLogo(it) : '');
     var hasImg = !!imgUrl, b = resolveBadge(it), fbHtml;
     if (b.type === 'badge') {
       var szCls = (/[가-힣]/.test(b.text) || b.text.length >= 4) ? 'lg-t4' : (b.text.length === 3 ? 'lg-t3' : 'lg-t2');
@@ -201,7 +194,7 @@ function offShort(label) { return label == null ? '' : String(label).replace(/�
       fbHtml = '<span class="lg-fb lg-svg" style="background:' + esc(b.bg) + ';color:' + esc(b.fg) + '"><svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b.svg + '</svg></span>';
     }
     return '<span class="lg lg-' + size + (hasImg ? '' : ' fb') + '" aria-hidden="true">' +
-      (hasImg ? '<img src="' + esc(imgUrl) + '" alt=""' + imgStyle + ' decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fb\')">' : '') +
+      (hasImg ? '<img src="' + esc(imgUrl) + '" alt="" width="' + (size - 12) + '" height="' + (size - 12) + '" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fb\')">' : '') +
       fbHtml + '</span>';
   }
   // 홈 카드 YES/NO 버튼: 디자인은 그대로, 누르면 상세 이동 대신 참여 바텀시트가 열린다
