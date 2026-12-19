@@ -2,23 +2,20 @@
 (function (global) {
   'use strict';
 
-  // v4: 포인트 경제(가용/예측 중/순수익) · 출석 · 파산 구제금 · 참여 포인트 · 카테고리 네임드 뱃지.
-  // 이전 버전 키(chok:v1, chok_v2, chok_v3)는 삭제·덮어쓰기 없이 그대로 보존한다.
   var KEY = 'chok_v4';
-  var SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbyNFKLRNbUjxU6Lzcs1nJ7mKkvOVsI43gD34B954Xyr3LVbJDI-5yhFdgDMS_pGjfdg/exec'; // https://script.google.com/macros/s/.../exec
+  var SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbyNFKLRNbUjxU6Lzcs1nJ7mKkvOVsI43gD34B954Xyr3LVbJDI-5yhFdgDMS_pGjfdg/exec';
   var HOUR = 3600 * 1000, DAY = 24 * HOUR;
   var CATEGORIES = ['스포츠', '금융', '문화', '생활'];
-  var START_POINTS = 1000;                 // 최초 진입 지급 포인트
-  var STAMP = [0, 100, 100, 150, 100, 100, 100, 300]; // 1~7일차 출석 보상 (3일차 +150 / 7일차 +300)
-  var RELIEF_AMOUNT = 200, RELIEF_LIMIT = 100;        // 파산 구제금: (가용+예측 중) < 100P 일 때 하루 1회 +200P
-  var TITLE_MIN = 3;                       // 카테고리 타이틀 자격: 해당 분야 3회 이상 정산
+  var START_POINTS = 1000;
+  var STAMP = [0, 100, 100, 150, 100, 100, 100, 300];
+  var RELIEF_AMOUNT = 200, RELIEF_LIMIT = 100;
+  var TITLE_MIN = 3;
   var GOD_TITLE = { '스포츠': '스포츠 제왕', '금융': '금융 신의 촉', '문화': '문화 트렌드왕', '생활': '생활 촉 장인' };
   var HUMAN_TITLE = { '스포츠': '스포츠 공식 인간지표', '금융': '금융 역지표의 신', '문화': '문화 똥촉 1위', '생활': '생활 반대로가' };
   var memoryFallback = null;
   var state = null;
 
-  /* ---------- 유틸 ---------- */
-  function rng(seed) { // mulberry32
+  function rng(seed) {
     var a = seed >>> 0;
     return function () {
       a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -30,7 +27,6 @@
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
   function uid(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function p2(n) { return ('0' + n).slice(-2); }
-  // 로컬 기준 YYYY-MM-DD (출석·구제금 1일 1회 판정)
   function dayStr(d) { d = d || new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function addDays(str, n) { var a = str.split('-'); return dayStr(new Date(+a[0], +a[1] - 1, +a[2] + n)); }
 
@@ -68,7 +64,6 @@
   }
   function fmtNum(n) { return Number(n).toLocaleString('ko-KR'); }
 
-  // 이번 주 일요일 밤 23:59:59 (로컬)
   function weeklyDeadline() {
     var d = new Date();
     var add = (7 - d.getDay()) % 7;
@@ -79,9 +74,6 @@
 
   function emptyCat() { return { n: 0, hit: 0, net: 0, streak: 0, best: 0 }; }
 
-  /* ---------- 시드 데이터 (2026년 12월 3주차: 12/14~20) ---------- */
-  // 목업 랭커: [닉네임, 연승, { 카테고리: [정산 수, 적중 수, 순수익] }]
-  // 카테고리마다 신의 촉 상위권 / 인간 지표(똥촉) 상위권이 모두 채워지도록 구성
   var MOCK_USERS = [
     ['손흥민팬', 7, { '스포츠': [12, 9, 1480], '금융': [3, 1, -120] }],
     ['골넣는손', 6, { '스포츠': [10, 7, 1210], '문화': [2, 1, 40] }],
@@ -107,7 +99,6 @@
     ['출퇴근러', 0, { '생활': [6, 4, 360], '금융': [1, 1, 40] }],
     ['라떼한잔', 0, { '생활': [5, 3, 140], '문화': [1, 0, -50] }],
     ['무한도전', 2, { '생활': [4, 2, 20] }],
-    // 인간 지표(똥촉) 라인 — 정산 3회 이상 + 오답률 높음
     ['역신김대리', 0, { '스포츠': [8, 1, -640] }],
     ['붉은악마', 0, { '스포츠': [7, 1, -520] }],
     ['무승부요정', 0, { '스포츠': [5, 1, -310] }],
@@ -126,25 +117,21 @@
 
   function seedState() {
     var now = Date.now();
-    // 실제 마감 시각(2026-MM-DD HH:mm). 이미 지났거나 임박했다면 now+fbHours 로 대체해 데모가 항상 동작하게 한다.
     function at(m, d, h, mi, fbHours) {
       var t = new Date(2026, m - 1, d, h, mi, 0).getTime();
       return t > now + 30 * 60000 ? t : now + fbHours * HOUR;
     }
     function mk(o) {
-      // 공식 예상 데이터가 있는 이슈만 officialSide 부여 (없으면 vs 공식 예상 대결·비교 카드 없음)
       if (typeof o.officialProb === 'number') o.officialSide = o.officialProb >= 50 ? 'YES' : 'NO';
       o.status = o.status || 'open';
       o.result = o.result || null;
       return o;
     }
-    // 목업 댓글: amt = 참여 포인트(P) 또는 'ALL'(전액 참여)
-    function cm(nick, side, text, minsAgo, amt) {
-      var c = { id: uid('c'), nick: nick, side: side, text: text, t: now - minsAgo * 60000, me: false };
+    function cm(nick, side, text, minsAgo, amt, likes) {
+      var c = { id: uid('c'), nick: nick, side: side, text: text, t: now - minsAgo * 60000, me: false, likes: likes || 0, liked: false };
       if (amt === 'ALL') { c.allin = true; c.amount = 0; } else c.amount = amt || 100;
       return c;
     }
-    // 인간 지표(이슈별 '똥촉 TOP 10' 픽 비중, 데모용 가상 데이터)
     var HM = { i1: ['YES', 78], i2: ['NO', 61], i3: ['YES', 69], i4: ['YES', 66], i5: ['NO', 63], i6: ['YES', 74], s0: ['NO', 71], s1: ['YES', 80] };
 
     var issues = [
@@ -155,10 +142,10 @@
         logoUrl: 'https://cdn.simpleicons.org/premierleague/38003C', logoText: 'EPL', logoBg: '#38003C',
         yes: 262, no: 242, closesAt: at(12, 19, 21, 0, 54), seed: 11, start: 44,
         comments: [
-          cm('손흥민팬', 'YES', '홈에서 최근 5경기 4승이라 분위기가 확실히 올라왔어요', 38, 500),
-          cm('축구분석가', 'NO', '핵심 수비수 결장 소식이 있어서 실점이 걱정돼요', 140, 300),
-          cm('글로벌예측러', 'YES', '글로벌 예측은 48%지만 홈 어드밴티지를 생각하면 더 높다고 봐요', 330, 100),
-          cm('무승부요정', 'NO', '정규시간 승리만 인정이라 무승부 변수가 커요', 610, 'ALL')
+          cm('손흥민팬', 'YES', '홈에서 최근 5경기 4승이라 분위기가 확실히 올라왔어요', 38, 500, 14),
+          cm('축구분석가', 'NO', '핵심 수비수 결장 소식이 있어서 실점이 걱정돼요', 140, 300, 7),
+          cm('글로벌예측러', 'YES', '글로벌 예측은 48%지만 홈 어드밴티지를 생각하면 더 높다고 봐요', 330, 100, 3),
+          cm('무승부요정', 'NO', '정규시간 승리만 인정이라 무승부 변수가 커요', 610, 'ALL', 11)
         ]
       }),
       mk({
@@ -168,9 +155,9 @@
         logoUrl: 'https://cdn.simpleicons.org/bitcoin/F7931A', logoText: 'BTC', logoBg: '#F7931A',
         yes: 331, no: 215, closesAt: at(12, 20, 23, 0, 175), seed: 23, start: 52,
         comments: [
-          cm('코인고래', 'YES', 'ETF 순유입이 3일 연속이라 단기 수급은 우호적이에요', 25, 500),
-          cm('고점매수왕', 'NO', '연말 차익실현 물량이 주말에 몰릴 수 있어요', 170, 100),
-          cm('온체인덕후', 'YES', '거래소 보유량이 계속 줄고 있어서 매도 압력이 약해요', 420, 300)
+          cm('코인고래', 'YES', 'ETF 순유입이 3일 연속이라 단기 수급은 우호적이에요', 25, 500, 9),
+          cm('고점매수왕', 'NO', '연말 차익실현 물량이 주말에 몰릴 수 있어요', 170, 100, 4),
+          cm('온체인덕후', 'YES', '거래소 보유량이 계속 줄고 있어서 매도 압력이 약해요', 420, 300, 2)
         ]
       }),
       mk({
@@ -180,21 +167,20 @@
         logoUrl: 'https://cdn.simpleicons.org/netflix/E50914', logoText: 'N', logoBg: '#E50914',
         yes: 402, no: 126, closesAt: at(12, 20, 17, 0, 160), seed: 37, start: 82,
         comments: [
-          cm('넷플정주행', 'YES', '이번 주 공개작이 화제성 1위라 1위 유지할 것 같아요', 52, 300),
-          cm('유행역주행', 'NO', '연말 시즌에 해외 시리즈 신작이 몰려서 뒤집힐 수도 있어요', 210, 100),
-          cm('주말정주행', 'YES', '최근 4주 중 3주가 한국 작품 1위였어요', 480, 200)
+          cm('넷플정주행', 'YES', '이번 주 공개작이 화제성 1위라 1위 유지할 것 같아요', 52, 300, 6),
+          cm('유행역주행', 'NO', '연말 시즌에 해외 시리즈 신작이 몰려서 뒤집힐 수도 있어요', 210, 100, 1),
+          cm('주말정주행', 'YES', '최근 4주 중 3주가 한국 작품 1위였어요', 480, 200, 5)
         ]
       }),
       mk({
         id: 'i4', category: '생활', question: '이번 주 서울 평균 휘발유 가격, 지난주보다 오를까요?',
         criteria: '한국석유공사 오피넷 12월 3주차 서울 평균 보통휘발유 가격 > 2주차 가격 시 YES',
-        // 생활·일반 이슈: 공식 예상 데이터 없음 (상세에는 비교 카드 대신 24시간 흐름 1줄만 표시)
         logoUrl: '', logoIcon: 'fuel', logoTint: '#FFF4E8', logoText: 'OIL', logoBg: '#1E5AA8',
         yes: 143, no: 171, closesAt: at(12, 20, 23, 0, 175), seed: 41, start: 55,
         comments: [
-          cm('주유소투어', 'NO', '국제 유가가 지난주부터 내림세라 국내 가격도 따라갈 듯해요', 65, 300),
-          cm('출퇴근러', 'YES', '환율이 올라서 정유사 공급가는 오히려 오를 수 있어요', 240, 100),
-          cm('데이터덕후', 'NO', '서울은 최근 3주 연속 하락 흐름이었어요', 540, 500)
+          cm('주유소투어', 'NO', '국제 유가가 지난주부터 내림세라 국내 가격도 따라갈 듯해요', 65, 300, 8),
+          cm('출퇴근러', 'YES', '환율이 올라서 정유사 공급가는 오히려 오를 수 있어요', 240, 100, 2),
+          cm('데이터덕후', 'NO', '서울은 최근 3주 연속 하락 흐름이었어요', 540, 500, 4)
         ]
       }),
       mk({
@@ -204,9 +190,9 @@
         logoUrl: 'https://cdn.simpleicons.org/nba/1D428A', logoText: 'NBA', logoBg: '#1D428A',
         yes: 276, no: 236, closesAt: at(12, 19, 23, 0, 58), seed: 53, start: 49,
         comments: [
-          cm('농구광', 'YES', '핵심 선수 컨디션이 좋아서 홈 경기는 무난히 이길 것 같아요', 90, 300),
-          cm('역신김대리', 'NO', '백투백 일정이라 체력 부담이 커 보여요', 260, 100),
-          cm('코트위분석가', 'YES', '최근 홈 5연승 중이라 흐름이 좋아요', 700, 200)
+          cm('농구광', 'YES', '핵심 선수 컨디션이 좋아서 홈 경기는 무난히 이길 것 같아요', 90, 300, 5),
+          cm('역신김대리', 'NO', '백투백 일정이라 체력 부담이 커 보여요', 260, 100, 12),
+          cm('코트위분석가', 'YES', '최근 홈 5연승 중이라 흐름이 좋아요', 700, 200, 3)
         ]
       }),
       mk({
@@ -216,12 +202,11 @@
         logoUrl: 'https://cdn.simpleicons.org/nvidia/76B900', logoText: 'NVDA', logoBg: '#76B900',
         yes: 318, no: 205, closesAt: at(12, 18, 22, 0, 105), seed: 59, start: 66,
         comments: [
-          cm('나스닥곰', 'NO', '단기 급등 후 차익실현 구간이라 조정 가능성이 커 보여요', 55, 500),
-          cm('황소개미', 'YES', '데이터센터 수요 전망이 계속 상향되고 있어요', 150, 300),
-          cm('물타기장인', 'NO', '금리 발표 전후로 변동성이 커질 수 있어요', 520, 'ALL')
+          cm('나스닥곰', 'NO', '단기 급등 후 차익실현 구간이라 조정 가능성이 커 보여요', 55, 500, 10),
+          cm('황소개미', 'YES', '데이터센터 수요 전망이 계속 상향되고 있어요', 150, 300, 4),
+          cm('물타기장인', 'NO', '금리 발표 전후로 변동성이 커질 수 있어요', 520, 'ALL', 6)
         ]
       }),
-      /* ---- 정산 완료 (내 촉 > 정산 완료 / 9:16 인증 카드 체험용 기록) ---- */
       mk({
         id: 's0', category: '문화', question: '지난 일요일 밤 11시 멜론 TOP100 1위는 직전 주와 같은 곡이었을까요?',
         criteria: '12월 13일 23:00 멜론 TOP100 실시간 차트 1위 곡 기준',
@@ -229,8 +214,8 @@
         logoUrl: 'https://www.google.com/s2/favicons?domain=melon.com&sz=128', logoText: 'M', logoBg: '#00CD3C',
         yes: 118, no: 302, closesAt: now - 2 * HOUR, seed: 67, start: 40,
         comments: [
-          cm('멜론차트러', 'YES', '1위 곡이 아직 스트리밍 증가세라 안 바뀔 것 같았어요', 3200, 300),
-          cm('음원덕후', 'NO', '신곡 발매 직후라 순위가 뒤집힐 거라 봤어요', 3300, 100)
+          cm('멜론차트러', 'YES', '1위 곡이 아직 스트리밍 증가세라 안 바뀔 것 같았어요', 3200, 300, 4),
+          cm('음원덕후', 'NO', '신곡 발매 직후라 순위가 뒤집힐 거라 봤어요', 3300, 100, 1)
         ]
       }),
       mk({
@@ -240,9 +225,9 @@
         logoUrl: 'https://cdn.simpleicons.org/premierleague/38003C', logoText: 'EPL', logoBg: '#38003C',
         yes: 384, no: 216, closesAt: now - 62 * HOUR, seed: 71, start: 58,
         comments: [
-          cm('붉은악마', 'YES', '홈 경기에 최근 폼도 좋아서 이길 줄 알았어요', 4300, 500),
-          cm('소수파러', 'NO', '수비 라인이 불안해서 무승부 이하라고 봤어요', 4400, 200),
-          cm('축구분석가', 'YES', '예측은 팽팽했지만 홈 이점이 크다고 판단했어요', 4600, 300)
+          cm('붉은악마', 'YES', '홈 경기에 최근 폼도 좋아서 이길 줄 알았어요', 4300, 500, 3),
+          cm('소수파러', 'NO', '수비 라인이 불안해서 무승부 이하라고 봤어요', 4400, 200, 6),
+          cm('축구분석가', 'YES', '예측은 팽팽했지만 홈 이점이 크다고 판단했어요', 4600, 300, 2)
         ]
       })
     ];
@@ -252,7 +237,7 @@
       it.series = makeSeries(endAt, (it.yes / (it.yes + it.no)) * 100, it.seed, it.start);
       delete it.seed; delete it.start;
       it.createdAt = now - 24 * HOUR;
-      if (it.id === 's0' || it.id === 's1') it.archived = true; // 홈 피드에는 노출하지 않는 정산 이슈 (내 촉에서 확인)
+      if (it.id === 's0' || it.id === 's1') it.archived = true;
       it.hm = { side: HM[it.id][0], pct: HM[it.id][1] };
     });
 
@@ -262,7 +247,6 @@
       return { id: 'u' + i, nick: u[0], streak: u[1], cats: cats };
     });
 
-    // 체험용 정산 기록 2건(demo): 9:16 인증 카드 · 내 촉 > 정산 완료 시연용. 과거 기록이라 가용 포인트는 건드리지 않는다 → 최초 가용 포인트는 정확히 1,000P (순수익에는 +771/-200 이 포함)
     var votes = {
       s0: { side: 'YES', prob: 28, amount: 300, payout: 1071, pts: 357, t: now - 3 * DAY - 6 * HOUR, result: 'YES', correct: true, gain: 1071, net: 771, beatOfficial: true, streakAt: 3, settledAt: now - 1 * HOUR, demo: true },
       s1: { side: 'YES', prob: 64, amount: 200, payout: 313, pts: 156, t: now - 5 * DAY, result: 'NO', correct: false, gain: 0, net: -200, beatOfficial: false, streakAt: 0, settledAt: now - 60 * HOUR, demo: true }
@@ -275,13 +259,13 @@
       me: {
         nick: '예측러',
         streak: 3, best: 3, settledCount: 2, correctCount: 1, vsWins: 1, vsLosses: 0,
-        net: 571,                                 // 예측 순수익(정산 손익 합계, 출석·구제금 제외) = 랭킹 기준. 체험 기록 s0(+771) + s1(-200)
-        wallet: { avail: START_POINTS, bonus: 0 }, // 가용 포인트 / 출석·구제금 누적(랭킹 제외)
+        net: 571,
+        wallet: { avail: START_POINTS, bonus: 0 },
         attend: { last: null, streak: 0, max: 0, total: 0 },
         relief: { last: null, total: 0 },
         flags: { allinWin: false },
-        seenResultIds: ['s0', 's1'],              // 확인한 정산 결과 이슈 ID (체험용 과거 기록은 처음부터 '확인함')
-        bannerClosedIds: [],                      // 홈 '결과 도착' 배너를 닫은 이슈 ID
+        seenResultIds: ['s0', 's1'],
+        bannerClosedIds: [],
         cats: {
           '스포츠': { n: 1, hit: 0, net: -200, streak: 0, best: 0 },
           '금융': emptyCat(),
@@ -293,7 +277,17 @@
     };
   }
 
-  /* ---------- 저장 ---------- */
+  function normalizeComments(issuesList) {
+    var changed = false;
+    (issuesList || []).forEach(function (it) {
+      (it.comments || []).forEach(function (c) {
+        if (typeof c.likes !== 'number') { c.likes = 0; changed = true; }
+        if (typeof c.liked !== 'boolean') { c.liked = !!c.liked; changed = true; }
+      });
+    });
+    return changed;
+  }
+
   function load() {
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) { raw = memoryFallback; }
@@ -301,11 +295,11 @@
       try {
         var s = JSON.parse(raw);
         if (s && s.v === 4 && s.issues && s.me && s.me.wallet) {
-          if (migrateSeen(s)) { state = s; save(); }   // 기존 chok_v4 데이터에는 추적 필드만 안전하게 추가
+          var nChanged = normalizeComments(s.issues);
+          if (migrateSeen(s) || nChanged) { state = s; save(); }
           return s;
         }
       } catch (e) {
-        // 손상된 데이터는 지우지 않고 백업 키로 보존
         try { localStorage.setItem(KEY + ':corrupt:' + Date.now(), raw); } catch (e2) {}
       }
     }
@@ -313,8 +307,6 @@
     state = seeded; save();
     return seeded;
   }
-  // 미확인 정산 결과 추적 필드가 없는 기존 데이터: 필드만 기본값으로 추가한다 (다른 값은 건드리지 않음).
-  // 이미 정산된 과거 결과는 '확인함'으로 두어, 업데이트 직후 오래된 카드가 한꺼번에 뜨지 않게 한다.
   function migrateSeen(s) {
     var m = s.me, changed = false;
     if (!Array.isArray(m.seenResultIds)) {
@@ -330,7 +322,6 @@
     try { localStorage.setItem(KEY, raw); } catch (e) {}
   }
 
-  /* ---------- 조회 ---------- */
   function S() { if (!state) state = load(); return state; }
   function issues() { return S().issues; }
   function issue(id) { return S().issues.filter(function (i) { return i.id === id; })[0] || null; }
@@ -338,18 +329,14 @@
   function participants(it) { return it.yes + it.no; }
   function probYes(it) { return participants(it) ? (it.yes / participants(it)) * 100 : 50; }
   function probInt(it) { return Math.round(probYes(it)); }
-  // 해당 선택지의 현재 확률(정수, 5~95 클램프)
   function sideProb(it, side) {
     var y = clamp(probInt(it), 5, 95);
     return side === 'YES' ? y : 100 - y;
   }
-  // 100P 를 걸었을 때의 적중 시 수령 포인트 (원금 포함)
   function pointsFor(it, side) { return Math.round(10000 / sideProb(it, side)); }
   function isClosed(it) { return it.status !== 'open' || it.closesAt <= Date.now(); }
   function myVote(id) { return S().me.votes[id] || null; }
 
-  /* ---------- 자산: 가용 / 예측 중 / 순수익 ---------- */
-  // 예측 중 포인트 = 미정산 이슈에 묶인 참여 포인트 합계 (저장값이 아니라 투표 기록에서 항상 계산 → 불일치 없음)
   function lockedPoints() {
     var m = me(), sum = 0, id, v;
     for (id in m.votes) {
@@ -362,14 +349,12 @@
     var m = me(), locked = lockedPoints();
     return { avail: m.wallet.avail, locked: locked, net: m.net, bonus: m.wallet.bonus, total: m.wallet.avail + locked };
   }
-  // 예상 배율·수령 포인트 (실시간 계산 박스)
   function calc(it, side, amount) {
     var prob = sideProb(it, side), amt = Math.max(0, Math.floor(amount || 0));
     var payout = Math.round(amt * 100 / prob);
     return { prob: prob, odds: +(100 / prob).toFixed(2), amount: amt, payout: payout, profit: payout - amt };
   }
 
-  /* ---------- 출석 체크 ---------- */
   function attendInfo() {
     var a = me().attend, today = dayStr(), checked = a.last === today;
     var cont = a.last === addDays(today, -1);
@@ -386,14 +371,12 @@
     var cont = a.last === addDays(info.today, -1);
     a.streak = cont ? a.streak + 1 : 1;
     var pos = ((a.streak - 1) % 7) + 1, reward = STAMP[pos];
-    m.wallet.avail += reward; m.wallet.bonus += reward; // 보너스는 순수익(m.net)에 넣지 않는다 → 랭킹 어뷰징 방지
+    m.wallet.avail += reward; m.wallet.bonus += reward;
     a.last = info.today; a.max = Math.max(a.max, a.streak); a.total += 1;
     save();
     return { ok: true, reward: reward, pos: pos, streak: a.streak };
   }
 
-  /* ---------- 파산 구제금 ---------- */
-  // (가용 + 예측 중) 합산이 100P 미만이고 오늘 아직 받지 않았을 때만 활성화 → 전액 참여 직후(미정산 자산 보유)에는 뜨지 않는다
   function reliefInfo() {
     var m = me(), w = wallet();
     var broke = w.total < RELIEF_LIMIT, claimed = m.relief.last === dayStr();
@@ -408,8 +391,6 @@
     return { ok: true, amount: RELIEF_AMOUNT };
   }
 
-  /* ---------- 어드민 테스트 도구 ---------- */
-  // 날짜 체크만 한 칸 풀어준다: 오늘 출석/구제금 기록을 '어제'로 되돌려 연속 출석 보상을 바로 다시 받을 수 있게 함
   function simulateNextDay() {
     var m = me(), today = dayStr(), yest = addDays(today, -1), changed = false;
     if (m.attend.last === today) { m.attend.last = yest; changed = true; }
@@ -425,7 +406,6 @@
     return { ok: true, relief: r.available, locked: w.locked, claimedToday: r.claimedToday };
   }
 
-  /* ---------- 참여 / 정산 ---------- */
   function placeBet(id, side, amount) {
     var it = issue(id), m = me();
     amount = Math.floor(Number(amount) || 0);
@@ -439,7 +419,7 @@
       side: side, prob: c.prob, amount: amount, payout: c.payout, pts: Math.round(10000 / c.prob),
       allin: amount === m.wallet.avail, t: Date.now(), result: null
     };
-    m.wallet.avail -= amount; // 가용 → 예측 중 (예측 중 포인트는 votes 에서 계산)
+    m.wallet.avail -= amount;
     if (side === 'YES') it.yes += 1; else it.no += 1;
     it.series.push({ t: Date.now(), p: +probYes(it).toFixed(1) });
     save();
@@ -451,10 +431,20 @@
     text = (text || '').trim().slice(0, 60);
     if (!it || !v) return { ok: false, msg: '예측 후에 작성할 수 있어요' };
     if (!text) return { ok: false, msg: '한 줄 근거를 입력해 주세요' };
-    // 내 실제 참여 포지션·금액이 댓글에 그대로 붙는다 (뱃지는 렌더링 시 닉네임으로 조회)
-    it.comments.unshift({ id: uid('c'), nick: m.nick, side: v.side, amount: v.amount, allin: !!v.allin, text: text, t: Date.now(), me: true });
+    it.comments.unshift({ id: uid('c'), nick: m.nick, side: v.side, amount: v.amount, allin: !!v.allin, text: text, t: Date.now(), me: true, likes: 0, liked: false });
     save();
     return { ok: true };
+  }
+
+  function toggleCommentLike(issueId, commentId) {
+    var it = issue(issueId);
+    if (!it || !Array.isArray(it.comments)) return { ok: false };
+    var c = it.comments.filter(function (x) { return x.id === commentId; })[0];
+    if (!c) return { ok: false };
+    c.liked = !c.liked;
+    c.likes = Math.max(0, (c.likes || 0) + (c.liked ? 1 : -1));
+    save();
+    return { ok: true, likes: c.likes, liked: c.liked };
   }
 
   function settle(id, result) {
@@ -476,13 +466,13 @@
       v.streakAt = correct ? m.streak + 1 : 0;
       if (correct) {
         v.gain = v.payout; v.net = v.payout - amt;
-        m.wallet.avail += v.payout;            // 예측 중 해제 + 원금·순수익 수령
+        m.wallet.avail += v.payout;
         m.net += v.net; cs.net += v.net;
         m.streak += 1; m.best = Math.max(m.best, m.streak);
         m.correctCount += 1; cs.hit += 1; cs.streak += 1; cs.best = Math.max(cs.best, cs.streak);
         if (v.allin) m.flags.allinWin = true;
       } else {
-        v.gain = 0; v.net = -amt;              // 원금은 이미 차감됨 → 순수익만 마이너스 반영
+        v.gain = 0; v.net = -amt;
         m.net -= amt; cs.net -= amt;
         m.streak = 0; cs.streak = 0;
       }
@@ -499,7 +489,6 @@
   function addIssue(f) {
     var q = (f.question || '').trim();
     if (!q) return { ok: false, msg: '질문을 입력해 주세요' };
-    // 공식 예상 확률을 비우면 '공식 예상 없음' 이슈 (상세에는 비교 카드 대신 24시간 흐름 1줄, 홈 vs 메타 없음)
     var opRaw = parseInt(f.officialProb, 10), hasOp = !isNaN(opRaw), op = hasOp ? clamp(opRaw, 1, 99) : null;
     var hours = clamp(parseFloat(f.hours) || 24, 0.1, 24 * 30);
     var now = Date.now(), seed = (now % 100000) | 0;
@@ -520,8 +509,6 @@
 
   function reset() { state = seedState(); save(); }
 
-  /* ---------- 랭킹 · 카테고리 타이틀 ---------- */
-  // 모든 랭킹은 '예측 순수익(정산 손익)'과 적중/오답 기록만 사용 — 출석·구제금 보너스(wallet.bonus)는 절대 포함하지 않는다
   function allRows() {
     var m = me();
     var rows = S().users.map(function (u) { return { nick: u.nick, me: false, streak: u.streak, cats: u.cats }; });
@@ -552,7 +539,6 @@
     rows.forEach(function (r, i) { r.rank = i + 1; });
     return rows;
   }
-  // 타이틀 보유자: 분야별 TOP 3 (해당 분야 3회 이상 정산 + 신의 촉은 순수익 > 0)
   function titles() {
     var t = { god: {}, human: {} };
     CATEGORIES.forEach(function (c) {
@@ -564,7 +550,6 @@
   function mkTitle(line, cat, rank) {
     return { line: line, cat: cat, rank: rank, text: (line === 'god' ? GOD_TITLE[cat] : HUMAN_TITLE[cat]) };
   }
-  // 해당 카테고리에서 닉네임이 가진 네임드 뱃지 (신의 촉 우선)
   function lookup(t, nick, cat) {
     var i = t.god[cat] ? t.god[cat].indexOf(nick) : -1;
     if (i >= 0) return mkTitle('god', cat, i + 1);
@@ -579,7 +564,6 @@
     return null;
   }
   function titleFor(nick, cat) { return lookup(titles(), nick, cat); }
-  // 댓글 목록처럼 여러 번 조회할 때: 랭킹 계산은 한 번만
   function titleFinder() { var t = titles(); return function (nick, cat) { return lookup(t, nick, cat); }; }
   function repTitle(nick) { return repLookup(titles(), nick); }
   function titleHolder(line, cat) {
@@ -589,8 +573,7 @@
   function godRanking(cat) {
     var t = titles(), rows = rawGod(cat || '전체'), one = cat && cat !== '전체';
     rows.forEach(function (r) {
-      var ti = one ? (t.god[cat].indexOf(r.nick) >= 0 ? mkTitle('god', cat, t.god[cat].indexOf(r.nick) + 1) : null) : repLookup(t, r.nick);
-      r.title = ti;
+      r.title = one ? (t.god[cat].indexOf(r.nick) >= 0 ? mkTitle('god', cat, t.god[cat].indexOf(r.nick) + 1) : null) : repLookup(t, r.nick);
     });
     return rows;
   }
@@ -606,19 +589,13 @@
     var above = idx > 0 ? r[idx - 1] : null;
     return { rank: idx + 1, total: r.length, net: r[idx].net, n: r[idx].n, gap: above ? above.net - r[idx].net + 1 : 0, aboveNick: above ? above.nick : null };
   }
-  // 내가 가진 카테고리 타이틀 목록
   function myTitles() {
     var t = titles(), nick = me().nick, out = [];
-    CATEGORIES.forEach(function (c) {
-      var i = t.god[c].indexOf(nick); if (i >= 0) out.push(mkTitle('god', c, i + 1));
-    });
-    CATEGORIES.forEach(function (c) {
-      var i = t.human[c].indexOf(nick); if (i >= 0) out.push(mkTitle('human', c, i + 1));
-    });
+    CATEGORIES.forEach(function (c) { var i = t.god[c].indexOf(nick); if (i >= 0) out.push(mkTitle('god', c, i + 1)); });
+    CATEGORIES.forEach(function (c) { var i = t.human[c].indexOf(nick); if (i >= 0) out.push(mkTitle('human', c, i + 1)); });
     return out;
   }
 
-  /* ---------- 달성형 뱃지 ---------- */
   function catSummary() {
     var m = me(), t = titles();
     return CATEGORIES.map(function (c) {
@@ -630,7 +607,7 @@
       };
     });
   }
-  function achievements() { // 카테고리 무관 달성 뱃지
+  function achievements() {
     var m = me();
     function b(key, name, desc, cur, need) { return { key: key, name: name, desc: desc, cur: Math.min(cur, need), need: need, got: cur >= need }; }
     return [
@@ -639,7 +616,6 @@
       b('attend', '7일 개근', '7일 연속 출석', m.attend.max, 7)
     ];
   }
-  // 대표 뱃지: 타이틀 > 카테고리 달성 뱃지 > 일반 달성 뱃지
   function repBadge() {
     var t = repTitle(me().nick);
     if (t) return t;
@@ -649,7 +625,6 @@
     var a = achievements().filter(function (x) { return x.got; })[0];
     return a ? { line: 'ach', text: a.name } : null;
   }
-  // 새 뱃지 획득 감지용 (정산 전후 비교)
   function badgeKeys() {
     var keys = myTitles().map(function (x) { return x.text; });
     catSummary().forEach(function (c) { if (c.streak3) keys.push(c.cat + ' 3연승'); if (c.rev) keys.push(c.cat + ' 역지표 각성'); });
@@ -657,8 +632,6 @@
     return keys;
   }
 
-  /* ---------- 미확인 정산 결과 (9:16 인증 카드 진입 동선) ---------- */
-  // 내가 참여해 정산된 이슈 ID 목록 (최근 정산이 먼저)
   function settledResults() {
     var m = me(), rows = [], id, v, it;
     for (id in m.votes) {
@@ -675,13 +648,11 @@
     if (seen.indexOf(id) >= 0) return false;
     seen.push(id); save(); return true;
   }
-  // 홈 '결과 도착' 배너 대상: 미확인 중 가장 최근 1건, 없으면 정산 완료 중 가장 최근 1건
   function latestResult() {
     var un = unseenResults(), id = un[0] || settledResults()[0];
     if (!id) return null;
     return { id: id, unseen: un.indexOf(id) >= 0, closed: me().bannerClosedIds.indexOf(id) >= 0 };
   }
-  // 테스트용: 확인 기록(확인한 결과 · 닫은 배너)만 비운다. 포인트·참여·정산 기록은 절대 건드리지 않음. 반환: 다시 미확인이 된 결과 개수
   function resetSeenResults() {
     var m = me();
     m.seenResultIds = []; m.bannerClosedIds = [];
@@ -693,11 +664,9 @@
     if (c.indexOf(id) < 0) { c.push(id); save(); }
   }
 
-  // 인간 지표(똥촉) '반대 적중률' (재미용 가상 지표: 대세를 따라갈수록 더 빛남)
   function reverseRate(v) { return clamp(Math.round(60 + (v && v.prob ? v.prob : 50) * 0.35), 70, 95); }
   function hitRate() { var m = me(); return m.settledCount ? Math.round((m.correctCount / m.settledCount) * 100) : 0; }
 
-  /* ---------- 구글 시트 연동 (A 방식) ---------- */
   function hashStr(str) {
     var h = 2166136261, i;
     for (i = 0; i < str.length; i++) {
@@ -784,13 +753,13 @@
           next.push(it);
         });
 
-        // 체험용 과거 정산 기록(archived)이나 내가 이미 참여한 이슈는 유지
         s.issues.forEach(function (it) {
           if (!seenIds[it.id] && (it.archived || s.me.votes[it.id])) next.push(it);
         });
 
         s.issues = next;
         toSettle.forEach(function (job) { settle(job.id, job.result); });
+        normalizeComments(s.issues);
         save();
 
         try { global.dispatchEvent(new CustomEvent('chok:synced', { detail: { count: data.items.length } })); } catch (e) {}
@@ -812,7 +781,7 @@
     wallet: wallet, lockedPoints: lockedPoints,
     attendInfo: attendInfo, checkIn: checkIn, reliefInfo: reliefInfo, claimRelief: claimRelief,
     simulateNextDay: simulateNextDay, setAvail50: setAvail50,
-    placeBet: placeBet, addComment: addComment, settle: settle, addIssue: addIssue, reset: reset,
+    placeBet: placeBet, addComment: addComment, toggleCommentLike: toggleCommentLike, settle: settle, addIssue: addIssue, reset: reset,
     godRanking: godRanking, humanRanking: humanRanking, myRankInfo: myRankInfo, titleHolder: titleHolder,
     titleFor: titleFor, titleFinder: titleFinder, repTitle: repTitle, myTitles: myTitles, catSummary: catSummary, achievements: achievements,
     repBadge: repBadge, badgeKeys: badgeKeys, hitRate: hitRate, reverseRate: reverseRate,
